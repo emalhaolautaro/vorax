@@ -115,3 +115,115 @@ pub fn lbl_test_mood(lang: Language) -> &'static str {
         Language::En => "Preview mood:",
     }
 }
+
+pub fn tab_general(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "General",
+        Language::En => "General",
+    }
+}
+
+pub fn tab_thresholds(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Umbrales",
+        Language::En => "Thresholds",
+    }
+}
+
+pub fn tab_metrics(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Métricas",
+        Language::En => "Metrics",
+    }
+}
+
+pub fn tab_sprites(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Sprites",
+        Language::En => "Sprites",
+    }
+}
+
+pub fn lbl_reset(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Restaurar",
+        Language::En => "Reset",
+    }
+}
+
+pub fn lbl_language(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Idioma:",
+        Language::En => "Language:",
+    }
+}
+
+pub fn lbl_temp_unit(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Temperatura:",
+        Language::En => "Temperature:",
+    }
+}
+
+pub fn lbl_idle_interval(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Refresco cerrado (ahorro CPU):",
+        Language::En => "Closed refresh (CPU saver):",
+    }
+}
+
+pub fn lbl_popup_interval(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Refresco con popup abierto:",
+        Language::En => "Open popup refresh:",
+    }
+}
+
+pub fn lbl_metrics_hint(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Desactivar una métrica evita consultar ese sensor:",
+        Language::En => "Disabling a metric skips polling that sensor:",
+    }
+}
+
+pub fn lbl_thr_cpu(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "CPU asustado:",
+        Language::En => "CPU scared:",
+    }
+}
+
+pub fn lbl_thr_ram(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "RAM mareado:",
+        Language::En => "RAM dizzy:",
+    }
+}
+
+pub fn lbl_thr_temp(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Temp derretido:",
+        Language::En => "Temp melted:",
+    }
+}
+
+pub fn lbl_thr_bat_low(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Batería baja:",
+        Language::En => "Low battery:",
+    }
+}
+
+pub fn lbl_thr_bat_crit(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Batería crítica:",
+        Language::En => "Critical battery:",
+    }
+}
+
+pub fn lbl_thr_uptime(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Horas cansado:",
+        Language::En => "Tired uptime:",
+    }
+}

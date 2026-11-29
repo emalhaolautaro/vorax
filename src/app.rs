@@ -1,14 +1,51 @@
 use crate::config::VoraxConfig;
+use crate::config::display::{Language, TempUnit};
 use crate::i18n;
 use crate::mood::{Mood, evaluate_mood};
 use crate::sprites::SpriteSet;
 use crate::system::{SystemMonitor, SystemStats};
 use crate::ui;
+use crate::ui::settings::SettingsTab;
 use cosmic::app::{Core, Task};
 use cosmic::iced::platform_specific::shell::wayland::commands::popup::{destroy_popup, get_popup};
 use cosmic::iced::{Limits, Subscription, time, window};
 use cosmic::{Application, Element};
 use std::time::Duration;
+
+#[derive(Debug, Clone, Copy)]
+pub enum MetricId {
+    Cpu,
+    Gpu,
+    Network,
+    Ram,
+    Vram,
+    Swap,
+    Disk,
+    Storage,
+    Battery,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum ThresholdId {
+    CpuScared,
+    RamDizzy,
+    TempMelted,
+    BatteryTired,
+    BatteryScared,
+    UptimeTired,
+}
+
+/// Eventos que modifican la configuración persistente (`~/.config/vorax/config.toml`).
+#[derive(Debug, Clone)]
+pub enum ConfigMsg {
+    SetLanguage(Language),
+    SetTempUnit(TempUnit),
+    SetIdleSecs(u64),
+    SetPopupSecs(u64),
+    ToggleMetric(MetricId),
+    AdjustThreshold(ThresholdId, i32),
+    ResetDefaults,
+}
 
 /// Todos los eventos que pueden ocurrir en el applet (arquitectura Elm).
 #[derive(Debug, Clone)]
@@ -17,8 +54,10 @@ pub enum Message {
     ClosePopup,
     PopupClosed(window::Id),
     ToggleSettings,
+    SelectSettingsTab(SettingsTab),
     Tick,
     SetManualMood(Option<Mood>),
+    Config(ConfigMsg),
 }
 
 /// Estado completo del applet en memoria.
@@ -27,6 +66,7 @@ pub struct VoraxApplet {
     config: VoraxConfig,
     popup: Option<window::Id>,
     show_settings: bool,
+    settings_tab: SettingsTab,
     sprites: SpriteSet,
     monitor: SystemMonitor,
     stats: SystemStats,
@@ -56,6 +96,60 @@ impl VoraxApplet {
         self.auto_mood = mood;
         self.auto_reason = reason;
     }
+
+    fn apply_config(&mut self, msg: ConfigMsg) {
+        match msg {
+            ConfigMsg::SetLanguage(lang) => self.config.display.language = lang,
+            ConfigMsg::SetTempUnit(unit) => self.config.display.temp_unit = unit,
+            ConfigMsg::SetIdleSecs(s) => self.config.polling.idle_secs = s.clamp(1, 60),
+            ConfigMsg::SetPopupSecs(s) => self.config.polling.popup_secs = s.clamp(1, 30),
+            ConfigMsg::ToggleMetric(id) => {
+                let m = &mut self.config.metrics;
+                match id {
+                    MetricId::Cpu => m.cpu = !m.cpu,
+                    MetricId::Gpu => m.gpu = !m.gpu,
+                    MetricId::Network => m.network = !m.network,
+                    MetricId::Ram => m.ram = !m.ram,
+                    MetricId::Vram => m.vram = !m.vram,
+                    MetricId::Swap => m.swap = !m.swap,
+                    MetricId::Disk => m.disk = !m.disk,
+                    MetricId::Storage => m.storage = !m.storage,
+                    MetricId::Battery => m.battery = !m.battery,
+                }
+            }
+            ConfigMsg::AdjustThreshold(id, delta) => {
+                let t = &mut self.config.thresholds;
+                match id {
+                    ThresholdId::CpuScared => {
+                        t.cpu_scared = (t.cpu_scared + delta as f32).clamp(30.0, 99.0);
+                    }
+                    ThresholdId::RamDizzy => {
+                        t.ram_dizzy = (t.ram_dizzy + delta as f32).clamp(30.0, 99.0);
+                    }
+                    ThresholdId::TempMelted => {
+                        t.temp_melted_c = (t.temp_melted_c + delta as f32).clamp(45.0, 100.0);
+                    }
+                    ThresholdId::BatteryTired => {
+                        let v = (t.battery_tired as i32 + delta).clamp(10, 80) as u8;
+                        t.battery_tired = v.max(t.battery_scared.saturating_add(5));
+                    }
+                    ThresholdId::BatteryScared => {
+                        let v = (t.battery_scared as i32 + delta).clamp(5, 50) as u8;
+                        t.battery_scared = v.min(t.battery_tired.saturating_sub(5));
+                    }
+                    ThresholdId::UptimeTired => {
+                        t.uptime_tired_hours =
+                            (t.uptime_tired_hours as i32 + delta).clamp(1, 48) as u64;
+                    }
+                }
+            }
+            ConfigMsg::ResetDefaults => {
+                self.config = VoraxConfig::default();
+            }
+        }
+        let _ = self.config.save();
+        self.refresh_stats();
+    }
 }
 
 impl Application for VoraxApplet {
@@ -84,6 +178,7 @@ impl Application for VoraxApplet {
             config,
             popup: None,
             show_settings: false,
+            settings_tab: SettingsTab::default(),
             sprites: SpriteSet::load(),
             monitor,
             stats,
@@ -130,7 +225,7 @@ impl Application for VoraxApplet {
                     .min_width(680.0)
                     .max_width(680.0)
                     .min_height(260.0)
-                    .max_height(560.0);
+                    .max_height(680.0);
 
                 get_popup(popup_settings)
             }
@@ -152,12 +247,20 @@ impl Application for VoraxApplet {
                 self.show_settings = !self.show_settings;
                 Task::none()
             }
+            Message::SelectSettingsTab(tab) => {
+                self.settings_tab = tab;
+                Task::none()
+            }
             Message::Tick => {
                 self.refresh_stats();
                 Task::none()
             }
             Message::SetManualMood(mood) => {
                 self.manual_mood = mood;
+                Task::none()
+            }
+            Message::Config(cfg_msg) => {
+                self.apply_config(cfg_msg);
                 Task::none()
             }
         }
@@ -177,6 +280,7 @@ impl Application for VoraxApplet {
             self.active_reason(),
             self.manual_mood,
             self.show_settings,
+            self.settings_tab,
         )
     }
 

@@ -4,11 +4,10 @@ use crate::i18n;
 use crate::mood::Mood;
 use crate::system::{SystemStats, format_uptime};
 use cosmic::Element;
-use cosmic::iced::Alignment;
-use cosmic::widget::{Column, Row, button, divider, text};
+use cosmic::iced::{Alignment, Length};
+use cosmic::widget::{Column, Row, Space, button, text};
 
-/// Panel desplegable del botón ⚙: muestra uptime, batería y botones para probar cada estado.
-pub fn settings_drawer<'a>(
+pub fn view<'a>(
     lang: Language,
     stats: &SystemStats,
     manual_mood: Option<Mood>,
@@ -34,9 +33,8 @@ pub fn settings_drawer<'a>(
     }
     .on_press(Message::SetManualMood(None));
 
-    let mut row1 = Row::new().spacing(6);
-    let mut row2 = Row::new().spacing(6);
-    for (idx, m) in Mood::ALL.iter().copied().enumerate() {
+    let mut mood_row = Row::new().spacing(6).width(Length::Fill);
+    for m in Mood::ALL {
         let label = i18n::mood_label(lang, m);
         let b = if manual_mood == Some(m) {
             button::suggested(label)
@@ -44,25 +42,20 @@ pub fn settings_drawer<'a>(
             button::standard(label)
         }
         .on_press(Message::SetManualMood(Some(m)));
-        if idx < 3 {
-            row1 = row1.push(b);
-        } else {
-            row2 = row2.push(b);
-        }
+        mood_row = mood_row.push(b);
     }
 
     Column::new()
-        .spacing(6)
-        .push(divider::horizontal::default())
-        .push(text::caption(info_text))
+        .spacing(8)
         .push(
             Row::new()
                 .spacing(8)
                 .align_y(Alignment::Center)
                 .push(text::caption(i18n::lbl_test_mood(lang)))
-                .push(auto_btn),
+                .push(auto_btn)
+                .push(Space::new().width(Length::Fill))
+                .push(text::caption(info_text)),
         )
-        .push(row1)
-        .push(row2)
+        .push(mood_row)
         .into()
 }

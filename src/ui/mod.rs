@@ -13,7 +13,7 @@ use cosmic::app::Core;
 use cosmic::iced::{Alignment, Border, Color, Length, Limits};
 use cosmic::widget::{Column, Row, Space, button, container, divider, icon, text};
 use cosmic::{Element, theme};
-use settings::settings_drawer;
+use settings::{SettingsTab, settings_drawer};
 
 /// Botón con tu sprite que vive directamente en el panel de COSMIC.
 pub fn panel_button<'a>(core: &'a Core, sprites: &'a SpriteSet, mood: Mood) -> Element<'a, Message> {
@@ -42,6 +42,7 @@ pub fn popup<'a>(
     reason: String,
     manual_mood: Option<Mood>,
     show_settings: bool,
+    settings_tab: SettingsTab,
 ) -> Element<'a, Message> {
     // 1. Header: mini sprite + "VØRAX" + ⚙ + ✕
     let mini_icon = sprites.view(Mood::Idle, 20.0);
@@ -272,11 +273,7 @@ pub fn popup<'a>(
         .push(grid);
 
     if show_settings {
-        content = content.push(settings_drawer(
-            config.display.language,
-            stats,
-            manual_mood,
-        ));
+        content = content.push(settings_drawer(config, settings_tab, stats, manual_mood));
     }
 
     core.applet
