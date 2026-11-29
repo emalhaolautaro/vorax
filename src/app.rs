@@ -1,51 +1,16 @@
 use crate::icons;
 use crate::mood::{Mood, evaluate_mood};
+use crate::sprites::SpriteSet;
 use crate::system::{SystemMonitor, SystemStats, format_rate, format_uptime};
 use cosmic::app::{Core, Task};
 use cosmic::iced::platform_specific::shell::wayland::commands::popup::{destroy_popup, get_popup};
 use cosmic::iced::widget::canvas::{self, Canvas, Frame, Geometry, Path, Stroke};
-use cosmic::iced::widget::image::FilterMethod;
 use cosmic::iced::{
-    Alignment, Border, Color, ContentFit, Length, Limits, Point, Rectangle, Subscription, time,
-    window,
+    Alignment, Border, Color, Length, Limits, Point, Rectangle, Subscription, time, window,
 };
-use cosmic::widget::{Column, Row, Space, button, container, divider, icon, image, text};
+use cosmic::widget::{Column, Row, Space, button, container, divider, icon, text};
 use cosmic::{Application, Element, Renderer, Theme, theme};
 use std::time::Duration;
-
-/// Embebemos los 6 sprites PNG directo dentro del binario al compilar.
-struct SpriteSet {
-    idle: image::Handle,
-    melted: image::Handle,
-    dizzy: image::Handle,
-    tired: image::Handle,
-    scared: image::Handle,
-    sleep: image::Handle,
-}
-
-impl SpriteSet {
-    fn load() -> Self {
-        Self {
-            idle: image::Handle::from_bytes(include_bytes!("../assets/idle.png").as_slice()),
-            melted: image::Handle::from_bytes(include_bytes!("../assets/melted.png").as_slice()),
-            dizzy: image::Handle::from_bytes(include_bytes!("../assets/dizzy.png").as_slice()),
-            tired: image::Handle::from_bytes(include_bytes!("../assets/tired.png").as_slice()),
-            scared: image::Handle::from_bytes(include_bytes!("../assets/scared.png").as_slice()),
-            sleep: image::Handle::from_bytes(include_bytes!("../assets/sleep.png").as_slice()),
-        }
-    }
-
-    fn for_mood(&self, mood: Mood) -> image::Handle {
-        match mood {
-            Mood::Idle => self.idle.clone(),
-            Mood::Melted => self.melted.clone(),
-            Mood::Dizzy => self.dizzy.clone(),
-            Mood::Tired => self.tired.clone(),
-            Mood::Scared => self.scared.clone(),
-            Mood::Sleep => self.sleep.clone(),
-        }
-    }
-}
 
 /// Gráfico sparkline liviano dibujado con `iced::widget::canvas` usando el color de acento del tema.
 struct Sparkline {
@@ -263,11 +228,7 @@ impl Application for VoraxApplet {
         let (w, h) = self.core.applet.suggested_size(false);
         let size = w.max(h).max(20) as f32;
 
-        let sprite = image(self.sprites.for_mood(self.active_mood()))
-            .width(Length::Fixed(size))
-            .height(Length::Fixed(size))
-            .content_fit(ContentFit::Contain)
-            .filter_method(FilterMethod::Nearest);
+        let sprite = self.sprites.view(self.active_mood(), size);
 
         let (pad_h, pad_v) = self.core.applet.suggested_padding(false);
         let btn = button::custom(sprite)
@@ -283,11 +244,7 @@ impl Application for VoraxApplet {
         let mood = self.active_mood();
 
         // ── 1. Header: mini sprite + "VØRAX" + ⚙ + ✕ ────────────────────────
-        let mini_icon = image(self.sprites.idle.clone())
-            .width(Length::Fixed(20.0))
-            .height(Length::Fixed(20.0))
-            .content_fit(ContentFit::Contain)
-            .filter_method(FilterMethod::Nearest);
+        let mini_icon = self.sprites.view(Mood::Idle, 20.0);
 
         let settings_btn = button::icon(icon::from_name("emblem-system-symbolic"))
             .extra_small()
@@ -307,11 +264,7 @@ impl Application for VoraxApplet {
             .push(close_btn);
 
         // ── 2. Hero: personaje grande + burbuja de diálogo ──────────────────
-        let hero_sprite = image(self.sprites.for_mood(mood))
-            .width(Length::Fixed(80.0))
-            .height(Length::Fixed(80.0))
-            .content_fit(ContentFit::Contain)
-            .filter_method(FilterMethod::Nearest);
+        let hero_sprite = self.sprites.view(mood, 80.0);
 
         let speech_bubble = container(text::body(self.active_reason()))
             .padding([10, 14])

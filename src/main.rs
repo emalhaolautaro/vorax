@@ -1,6 +1,7 @@
 mod app;
 mod icons;
 mod mood;
+mod sprites;
 mod system;
 
 fn main() -> cosmic::iced::Result {
