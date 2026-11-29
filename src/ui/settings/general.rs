@@ -2,12 +2,16 @@ use crate::app::{ConfigMsg, Message};
 use crate::config::VoraxConfig;
 use crate::config::display::{Language, TempUnit};
 use crate::i18n;
-use cosmic::Element;
 use cosmic::iced::{Alignment, Length};
 use cosmic::widget::{Column, Row, Space, button, text};
+use cosmic::{Element, font};
 
 const IDLE_OPTIONS: [u64; 5] = [1, 3, 5, 10, 30];
 const POPUP_OPTIONS: [u64; 4] = [1, 2, 3, 5];
+
+fn setting_label<'a>(s: &'static str) -> Element<'a, Message> {
+    text::body(s).size(14).font(font::bold()).into()
+}
 
 pub fn view<'a>(config: &VoraxConfig) -> Element<'a, Message> {
     let lang = config.display.language;
@@ -18,7 +22,7 @@ pub fn view<'a>(config: &VoraxConfig) -> Element<'a, Message> {
     let lang_row = Row::new()
         .spacing(6)
         .align_y(Alignment::Center)
-        .push(text::caption(i18n::lbl_language(lang)))
+        .push(setting_label(i18n::lbl_language(lang)))
         .push(Space::new().width(Length::Fill))
         .push(lang_es)
         .push(lang_en);
@@ -37,7 +41,7 @@ pub fn view<'a>(config: &VoraxConfig) -> Element<'a, Message> {
     let unit_row = Row::new()
         .spacing(6)
         .align_y(Alignment::Center)
-        .push(text::caption(i18n::lbl_temp_unit(lang)))
+        .push(setting_label(i18n::lbl_temp_unit(lang)))
         .push(Space::new().width(Length::Fill))
         .push(unit_c)
         .push(unit_f);
@@ -46,7 +50,7 @@ pub fn view<'a>(config: &VoraxConfig) -> Element<'a, Message> {
     let mut idle_row = Row::new()
         .spacing(6)
         .align_y(Alignment::Center)
-        .push(text::caption(i18n::lbl_idle_interval(lang)))
+        .push(setting_label(i18n::lbl_idle_interval(lang)))
         .push(Space::new().width(Length::Fill));
     for secs in IDLE_OPTIONS {
         idle_row = idle_row.push(pick_btn(
@@ -60,7 +64,7 @@ pub fn view<'a>(config: &VoraxConfig) -> Element<'a, Message> {
     let mut popup_row = Row::new()
         .spacing(6)
         .align_y(Alignment::Center)
-        .push(text::caption(i18n::lbl_popup_interval(lang)))
+        .push(setting_label(i18n::lbl_popup_interval(lang)))
         .push(Space::new().width(Length::Fill));
     for secs in POPUP_OPTIONS {
         popup_row = popup_row.push(pick_btn(

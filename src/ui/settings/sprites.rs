@@ -3,9 +3,9 @@ use crate::config::display::Language;
 use crate::i18n;
 use crate::mood::Mood;
 use crate::system::{SystemStats, format_uptime};
-use cosmic::Element;
 use cosmic::iced::{Alignment, Length};
 use cosmic::widget::{Column, Row, Space, button, text};
+use cosmic::{Element, font};
 
 pub fn view<'a>(
     lang: Language,
@@ -51,10 +51,10 @@ pub fn view<'a>(
             Row::new()
                 .spacing(8)
                 .align_y(Alignment::Center)
-                .push(text::caption(i18n::lbl_test_mood(lang)))
+                .push(text::body(i18n::lbl_test_mood(lang)).size(14).font(font::bold()))
                 .push(auto_btn)
                 .push(Space::new().width(Length::Fill))
-                .push(text::caption(info_text)),
+                .push(text::body(info_text).size(13).font(font::semibold())),
         )
         .push(mood_row)
         .into()

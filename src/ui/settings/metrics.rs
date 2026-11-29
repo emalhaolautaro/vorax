@@ -1,9 +1,9 @@
 use crate::app::{ConfigMsg, Message, MetricId};
 use crate::config::VoraxConfig;
 use crate::i18n;
-use cosmic::Element;
 use cosmic::iced::Length;
 use cosmic::widget::{Column, Row, button, text};
+use cosmic::{Element, font};
 
 pub fn view<'a>(config: &VoraxConfig) -> Element<'a, Message> {
     let lang = config.display.language;
@@ -32,7 +32,7 @@ pub fn view<'a>(config: &VoraxConfig) -> Element<'a, Message> {
 
     Column::new()
         .spacing(8)
-        .push(text::caption(i18n::lbl_metrics_hint(lang)))
+        .push(text::body(i18n::lbl_metrics_hint(lang)).size(14).font(font::bold()))
         .push(row1)
         .push(row2)
         .push(row3)

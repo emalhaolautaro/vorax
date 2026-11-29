@@ -1,9 +1,9 @@
 use crate::app::{ConfigMsg, Message, ThresholdId};
 use crate::config::VoraxConfig;
 use crate::i18n;
-use cosmic::Element;
 use cosmic::iced::{Alignment, Length};
 use cosmic::widget::{Column, Row, Space, button, text};
+use cosmic::{Element, font};
 
 pub fn view<'a>(config: &VoraxConfig) -> Element<'a, Message> {
     let lang = config.display.language;
@@ -67,10 +67,10 @@ fn stepper<'a>(label: &'static str, value: String, id: ThresholdId, step: i32) -
         .spacing(6)
         .align_y(Alignment::Center)
         .width(Length::Fill)
-        .push(text::caption(label))
+        .push(text::body(label).size(14).font(font::bold()))
         .push(Space::new().width(Length::Fill))
         .push(button::standard("−").on_press(Message::Config(ConfigMsg::AdjustThreshold(id, -step))))
-        .push(text::body(value))
+        .push(text::body(value).size(14).font(font::bold()))
         .push(button::standard("+").on_press(Message::Config(ConfigMsg::AdjustThreshold(id, step))))
         .into()
 }
