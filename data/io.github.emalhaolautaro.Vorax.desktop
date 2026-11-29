@@ -1,0 +1,15 @@
+[Desktop Entry]
+Name=VØRAX
+Comment=Reactive companion applet for the COSMIC desktop panel
+Type=Application
+Exec=vorax
+Icon=io.github.emalhaolautaro.Vorax
+Terminal=false
+Categories=COSMIC;
+Keywords=COSMIC;Applet;Vorax;Monitor;Companion;
+StartupNotify=true
+NoDisplay=true
+X-CosmicApplet=true
+X-CosmicShrinkable=true
+X-CosmicHoverPopup=Auto
+X-OverflowPriority=10

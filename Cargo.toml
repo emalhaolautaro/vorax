@@ -1,0 +1,24 @@
+[package]
+name = "vorax"
+version = "0.1.0"
+edition = "2024"
+description = "VØRAX - Reactive companion applet for the COSMIC desktop panel"
+
+[dependencies]
+# libcosmic es el toolkit oficial de COSMIC (construido sobre Iced).
+# Desactivamos default-features para no arrastrar módulos pesados que un applet
+# de panel no necesita (como wgpu completo o single-instance).
+libcosmic = { git = "https://github.com/pop-os/libcosmic.git", default-features = false, features = [
+    "applet",   # Helpers específicos para applets de panel (sizing, popups, COSMIC_PANEL_*)
+    "tokio",    # Runtime asíncrono para timers y suscripciones periódicas
+    "winit",    # Backend de ventanas y eventos
+    "wayland",  # Integración con Wayland / cosmic-panel
+] }
+
+# Para leer la hora local (ej. detectar madrugada para el estado `sleep`)
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+[profile.release]
+# Binario más chico y rápido para correr siempre en el panel
+lto = "thin"
+strip = true
