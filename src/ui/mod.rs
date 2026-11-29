@@ -276,8 +276,23 @@ pub fn popup<'a>(
         content = content.push(settings_drawer(config, settings_tab, stats, manual_mood));
     }
 
+    // Fondo siempre sólido respetando el tema actual de COSMIC (claro/oscuro)
+    let solid_content = container(content).class(theme::Container::custom(|t| {
+        let c = t.cosmic();
+        let mut bg: Color = c.background(false).base.into();
+        bg.a = 1.0;
+        cosmic::iced::widget::container::Style {
+            background: Some(bg.into()),
+            border: Border {
+                radius: c.corner_radii.radius_m.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }));
+
     core.applet
-        .popup_container(content)
+        .popup_container(solid_content)
         .limits(
             Limits::NONE
                 .min_width(680.0)
