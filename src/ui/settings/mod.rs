@@ -10,7 +10,7 @@ use crate::mood::Mood;
 use crate::system::SystemStats;
 use cosmic::Element;
 use cosmic::iced::{Alignment, Length};
-use cosmic::widget::{Column, Row, Space, button, divider};
+use cosmic::widget::{Column, Row, Space, button, container, divider};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SettingsTab {
@@ -64,10 +64,16 @@ pub fn settings_drawer<'a>(
         SettingsTab::Sprites => sprites::view(lang, stats, manual_mood),
     };
 
+    // Altura fija para el cuerpo de las pestañas: evita que `Autosize` dispare
+    // un resize/reposition de `xdg_popup` en Wayland al cambiar entre pestañas.
+    let fixed_body = container(body)
+        .width(Length::Fill)
+        .height(Length::Fixed(165.0));
+
     Column::new()
         .spacing(10)
         .push(divider::horizontal::default())
         .push(tab_bar)
-        .push(body)
+        .push(fixed_body)
         .into()
 }
