@@ -1,4 +1,5 @@
 use crate::config::VoraxConfig;
+use crate::i18n;
 use crate::mood::{Mood, evaluate_mood};
 use crate::sprites::SpriteSet;
 use crate::system::{SystemMonitor, SystemStats};
@@ -41,7 +42,7 @@ impl VoraxApplet {
 
     fn active_reason(&self) -> String {
         if let Some(m) = self.manual_mood {
-            format!("{} (manual)", m.label())
+            i18n::manual_reason(self.config.display.language, m)
         } else {
             self.auto_reason.clone()
         }
@@ -50,7 +51,8 @@ impl VoraxApplet {
     fn refresh_stats(&mut self) {
         let popup_open = self.popup.is_some();
         self.stats = self.monitor.sample(popup_open, &self.config.metrics);
-        let (mood, reason) = evaluate_mood(&self.stats, &self.config.thresholds);
+        let (mood, reason) =
+            evaluate_mood(&self.stats, &self.config.thresholds, &self.config.display);
         self.auto_mood = mood;
         self.auto_reason = reason;
     }
@@ -75,7 +77,7 @@ impl Application for VoraxApplet {
         let config = VoraxConfig::load();
         let mut monitor = SystemMonitor::new();
         let stats = monitor.sample(false, &config.metrics);
-        let (auto_mood, auto_reason) = evaluate_mood(&stats, &config.thresholds);
+        let (auto_mood, auto_reason) = evaluate_mood(&stats, &config.thresholds, &config.display);
 
         let app = Self {
             core,

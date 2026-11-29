@@ -1,4 +1,5 @@
-use crate::config::ThresholdsConfig;
+use crate::config::{DisplayConfig, ThresholdsConfig};
+use crate::i18n;
 use crate::system::SystemStats;
 use chrono::{Local, Timelike};
 
@@ -22,68 +23,60 @@ impl Mood {
         Mood::Scared,
         Mood::Sleep,
     ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Mood::Idle => "Tranqui",
-            Mood::Melted => "Derretido",
-            Mood::Dizzy => "Mareado",
-            Mood::Tired => "Cansado",
-            Mood::Scared => "Asustado",
-            Mood::Sleep => "Dormido",
-        }
-    }
 }
 
-/// Decide el estado de VØRAX usando los umbrales configurados y devuelve `(Mood, motivo legible)`.
-pub fn evaluate_mood(stats: &SystemStats, thresholds: &ThresholdsConfig) -> (Mood, String) {
+/// Decide el estado de VØRAX usando los umbrales e idioma/unidad configurados.
+pub fn evaluate_mood(
+    stats: &SystemStats,
+    thresholds: &ThresholdsConfig,
+    display: &DisplayConfig,
+) -> (Mood, String) {
+    let lang = display.language;
+
     // 1. Asustado: pico fuerte de CPU o batería crítica desconectada
     if stats.cpu_percent >= thresholds.cpu_scared {
-        return (
-            Mood::Scared,
-            format!("¡Pico de CPU al {:.0}%!", stats.cpu_percent),
-        );
+        return (Mood::Scared, i18n::reason_cpu_spike(lang, stats.cpu_percent));
     }
     if let Some(bat) = stats.battery_percent
         && !stats.battery_charging
         && bat <= thresholds.battery_scared
     {
-        return (Mood::Scared, format!("¡Batería crítica ({bat}%)!"));
+        return (Mood::Scared, i18n::reason_battery_critical(lang, bat));
     }
 
     // 2. Derretido: temperatura alta
     if let Some(temp) = stats.temp_celsius
         && temp >= thresholds.temp_melted_c
     {
-        return (Mood::Melted, format!("Me derrito... {temp:.0}°C"));
+        return (
+            Mood::Melted,
+            i18n::reason_melted(lang, temp, display.temp_unit),
+        );
     }
 
     // 3. Mareado: RAM muy cargada
     if stats.ram_percent >= thresholds.ram_dizzy {
-        return (Mood::Dizzy, format!("RAM al {:.0}%...", stats.ram_percent));
+        return (Mood::Dizzy, i18n::reason_ram_high(lang, stats.ram_percent));
     }
 
     // 4. Cansado: muchas horas prendida la PC o batería baja
     let uptime_hours = stats.uptime_secs / 3600;
     if uptime_hours >= thresholds.uptime_tired_hours {
-        return (
-            Mood::Tired,
-            format!("Llevamos {uptime_hours}h sin parar..."),
-        );
+        return (Mood::Tired, i18n::reason_uptime_long(lang, uptime_hours));
     }
     if let Some(bat) = stats.battery_percent
         && !stats.battery_charging
         && bat <= thresholds.battery_tired
     {
-        return (Mood::Tired, format!("Poca energía ({bat}%)"));
+        return (Mood::Tired, i18n::reason_battery_low(lang, bat));
     }
 
     // 5. Dormido: ventana horaria nocturna configurable
     let hour = Local::now().hour();
     if thresholds.is_sleep_hour(hour) {
-        return (Mood::Sleep, format!("Madrugada ({hour:02}h)... Zzz"));
+        return (Mood::Sleep, i18n::reason_sleep(lang, hour));
     }
 
     // 6. Reposo normal
-    (Mood::Idle, "Todo tranquilo ✨".to_string())
+    (Mood::Idle, i18n::reason_idle(lang))
 }

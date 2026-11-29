@@ -272,7 +272,11 @@ pub fn popup<'a>(
         .push(grid);
 
     if show_settings {
-        content = content.push(settings_drawer(stats, manual_mood));
+        content = content.push(settings_drawer(
+            config.display.language,
+            stats,
+            manual_mood,
+        ));
     }
 
     core.applet
