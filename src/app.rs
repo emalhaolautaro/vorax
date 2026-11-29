@@ -1,5 +1,6 @@
 use crate::icons;
-use crate::mood::{Mood, SystemMonitor, SystemStats, evaluate_mood, format_rate, format_uptime};
+use crate::mood::{Mood, evaluate_mood};
+use crate::system::{SystemMonitor, SystemStats, format_rate, format_uptime};
 use cosmic::app::{Core, Task};
 use cosmic::iced::platform_specific::shell::wayland::commands::popup::{destroy_popup, get_popup};
 use cosmic::iced::widget::canvas::{self, Canvas, Frame, Geometry, Path, Stroke};

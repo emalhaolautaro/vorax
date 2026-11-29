@@ -1,6 +1,7 @@
 mod app;
 mod icons;
 mod mood;
+mod system;
 
 fn main() -> cosmic::iced::Result {
     // `cosmic::applet::run` reemplaza a `cosmic::app::run` para applets de panel:

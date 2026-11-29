@@ -1,0 +1,446 @@
+use std::collections::VecDeque;
+use std::fs;
+use std::process::Command;
+use std::time::Instant;
+
+const HISTORY_LEN: usize = 24;
+
+/// Snapshot liviano de métricas del sistema leídas directo de `/proc` y `/sys` (+ GPU).
+#[derive(Debug, Clone, Default)]
+pub struct SystemStats {
+    pub cpu_percent: f32,
+    pub ram_percent: f32,
+    pub ram_used_gb: f32,
+    pub ram_total_gb: f32,
+    pub swap_used_gb: f32,
+    pub swap_total_gb: f32,
+    pub temp_celsius: Option<f32>,
+    pub gpu_percent: Option<f32>,
+    pub gpu_temp_c: Option<f32>,
+    pub vram_used_gb: Option<f32>,
+    pub vram_total_gb: Option<f32>,
+    pub disk_read_mbs: f32,
+    pub disk_write_mbs: f32,
+    pub net_rx_mbs: f32,
+    pub net_tx_mbs: f32,
+    pub disk_history: Vec<f32>,
+    pub net_history: Vec<f32>,
+    pub uptime_secs: u64,
+    pub battery_percent: Option<u8>,
+    pub battery_charging: bool,
+}
+
+/// Guarda las lecturas anteriores para calcular deltas (CPU %, Disk MB/s, Net MB/s) e historial.
+#[derive(Debug)]
+pub struct SystemMonitor {
+    prev_cpu: Option<(u64, u64)>,
+    prev_disk: Option<(u64, u64)>, // (read_sectors, write_sectors)
+    prev_net: Option<(u64, u64)>,  // (rx_bytes, tx_bytes)
+    prev_time: Instant,
+    disk_history: VecDeque<f32>,
+    net_history: VecDeque<f32>,
+}
+
+impl SystemMonitor {
+    pub fn new() -> Self {
+        Self {
+            prev_cpu: read_cpu_ticks(),
+            prev_disk: read_disk_sectors(),
+            prev_net: read_net_bytes(),
+            prev_time: Instant::now(),
+            disk_history: VecDeque::from(vec![0.0; HISTORY_LEN]),
+            net_history: VecDeque::from(vec![0.0; HISTORY_LEN]),
+        }
+    }
+
+    /// Toma una lectura del sistema. `include_gpu` solo consulta `nvidia-smi` cuando
+    /// el popup está abierto para mantener el consumo en ~0% CPU en reposo.
+    pub fn sample(&mut self, include_gpu: bool) -> SystemStats {
+        let now = Instant::now();
+        let dt_secs = now.duration_since(self.prev_time).as_secs_f32().max(0.2);
+        self.prev_time = now;
+
+        let cpu_percent = self.sample_cpu();
+        let (ram_percent, ram_used_gb, ram_total_gb, swap_used_gb, swap_total_gb) = read_meminfo();
+        let temp_celsius = read_max_temp_c();
+        let uptime_secs = read_uptime_secs();
+        let (battery_percent, battery_charging) = read_battery();
+
+        let (disk_read_mbs, disk_write_mbs) = self.sample_disk(dt_secs);
+        let (net_rx_mbs, net_tx_mbs) = self.sample_net(dt_secs);
+
+        push_history(&mut self.disk_history, disk_read_mbs + disk_write_mbs);
+        push_history(&mut self.net_history, net_rx_mbs + net_tx_mbs);
+
+        let (gpu_percent, gpu_temp_c, vram_used_gb, vram_total_gb) = if include_gpu {
+            read_gpu_stats()
+        } else {
+            (None, None, None, None)
+        };
+
+        SystemStats {
+            cpu_percent,
+            ram_percent,
+            ram_used_gb,
+            ram_total_gb,
+            swap_used_gb,
+            swap_total_gb,
+            temp_celsius,
+            gpu_percent,
+            gpu_temp_c,
+            vram_used_gb,
+            vram_total_gb,
+            disk_read_mbs,
+            disk_write_mbs,
+            net_rx_mbs,
+            net_tx_mbs,
+            disk_history: self.disk_history.iter().copied().collect(),
+            net_history: self.net_history.iter().copied().collect(),
+            uptime_secs,
+            battery_percent,
+            battery_charging,
+        }
+    }
+
+    fn sample_cpu(&mut self) -> f32 {
+        let Some((total, idle)) = read_cpu_ticks() else {
+            return 0.0;
+        };
+        let pct = if let Some((prev_total, prev_idle)) = self.prev_cpu {
+            let dt = total.saturating_sub(prev_total);
+            let di = idle.saturating_sub(prev_idle);
+            if dt > 0 {
+                ((dt.saturating_sub(di)) as f32 / dt as f32) * 100.0
+            } else {
+                0.0
+            }
+        } else {
+            0.0
+        };
+        self.prev_cpu = Some((total, idle));
+        pct.clamp(0.0, 100.0)
+    }
+
+    fn sample_disk(&mut self, dt_secs: f32) -> (f32, f32) {
+        let Some((r, w)) = read_disk_sectors() else {
+            return (0.0, 0.0);
+        };
+        let res = if let Some((pr, pw)) = self.prev_disk {
+            // Cada sector en /proc/diskstats son 512 bytes
+            let read_mbs = (r.saturating_sub(pr) as f32 * 512.0) / (1_048_576.0 * dt_secs);
+            let write_mbs = (w.saturating_sub(pw) as f32 * 512.0) / (1_048_576.0 * dt_secs);
+            (read_mbs.max(0.0), write_mbs.max(0.0))
+        } else {
+            (0.0, 0.0)
+        };
+        self.prev_disk = Some((r, w));
+        res
+    }
+
+    fn sample_net(&mut self, dt_secs: f32) -> (f32, f32) {
+        let Some((rx, tx)) = read_net_bytes() else {
+            return (0.0, 0.0);
+        };
+        let res = if let Some((prx, ptx)) = self.prev_net {
+            let rx_mbs = (rx.saturating_sub(prx) as f32) / (1_048_576.0 * dt_secs);
+            let tx_mbs = (tx.saturating_sub(ptx) as f32) / (1_048_576.0 * dt_secs);
+            (rx_mbs.max(0.0), tx_mbs.max(0.0))
+        } else {
+            (0.0, 0.0)
+        };
+        self.prev_net = Some((rx, tx));
+        res
+    }
+}
+
+fn push_history(buf: &mut VecDeque<f32>, value: f32) {
+    if buf.len() >= HISTORY_LEN {
+        buf.pop_front();
+    }
+    buf.push_back(value);
+}
+
+pub fn format_uptime(secs: u64) -> String {
+    let h = secs / 3600;
+    let m = (secs % 3600) / 60;
+    format!("{h}h {m:02}m")
+}
+
+pub fn format_rate(mbs: f32) -> String {
+    if mbs >= 10.0 {
+        format!("{mbs:.0} MB/s")
+    } else if mbs >= 0.1 {
+        format!("{mbs:.1} MB/s")
+    } else {
+        let kbs = mbs * 1024.0;
+        format!("{kbs:.0} KB/s")
+    }
+}
+
+// ── Lectura directa de /proc y /sys ──────────────────────────────────────────
+
+fn read_cpu_ticks() -> Option<(u64, u64)> {
+    let content = fs::read_to_string("/proc/stat").ok()?;
+    let first = content.lines().next()?;
+    let nums: Vec<u64> = first
+        .split_whitespace()
+        .skip(1)
+        .filter_map(|s| s.parse::<u64>().ok())
+        .collect();
+    if nums.len() < 4 {
+        return None;
+    }
+    let idle = nums[3] + nums.get(4).copied().unwrap_or(0);
+    let total: u64 = nums.iter().sum();
+    Some((total, idle))
+}
+
+fn read_meminfo() -> (f32, f32, f32, f32, f32) {
+    let Ok(content) = fs::read_to_string("/proc/meminfo") else {
+        return (0.0, 0.0, 0.0, 0.0, 0.0);
+    };
+    let mut total_kb = 0u64;
+    let mut avail_kb = 0u64;
+    let mut swap_total_kb = 0u64;
+    let mut swap_free_kb = 0u64;
+
+    for line in content.lines() {
+        let val = || {
+            line.split_whitespace()
+                .nth(1)
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(0)
+        };
+        if line.starts_with("MemTotal:") {
+            total_kb = val();
+        } else if line.starts_with("MemAvailable:") {
+            avail_kb = val();
+        } else if line.starts_with("SwapTotal:") {
+            swap_total_kb = val();
+        } else if line.starts_with("SwapFree:") {
+            swap_free_kb = val();
+        }
+    }
+
+    let (pct, used_gb, total_gb) = if total_kb > 0 {
+        let used_kb = total_kb.saturating_sub(avail_kb);
+        (
+            (used_kb as f32 / total_kb as f32) * 100.0,
+            used_kb as f32 / 1_048_576.0,
+            total_kb as f32 / 1_048_576.0,
+        )
+    } else {
+        (0.0, 0.0, 0.0)
+    };
+
+    let swap_used_gb = swap_total_kb.saturating_sub(swap_free_kb) as f32 / 1_048_576.0;
+    let swap_total_gb = swap_total_kb as f32 / 1_048_576.0;
+    (pct, used_gb, total_gb, swap_used_gb, swap_total_gb)
+}
+
+fn read_uptime_secs() -> u64 {
+    fs::read_to_string("/proc/uptime")
+        .ok()
+        .and_then(|s| s.split_whitespace().next()?.parse::<f64>().ok())
+        .map(|v| v as u64)
+        .unwrap_or(0)
+}
+
+fn read_max_temp_c() -> Option<f32> {
+    // 1. Prioriza drivers reales de CPU (Intel coretemp, AMD k10temp/zenpower, ARM cpu_thermal)
+    //    para evitar sensores ACPI genéricos (`acpitz`) que suelen quedar clavados en un valor fijo.
+    if let Ok(entries) = fs::read_dir("/sys/class/hwmon") {
+        let mut cpu_package: Option<f32> = None;
+        let mut cpu_max: Option<f32> = None;
+        let mut fallback_non_acpi: Option<f32> = None;
+
+        for entry in entries.flatten() {
+            let dir = entry.path();
+            let driver = fs::read_to_string(dir.join("name"))
+                .unwrap_or_default()
+                .trim()
+                .to_lowercase();
+
+            let is_cpu_driver = matches!(
+                driver.as_str(),
+                "coretemp" | "k10temp" | "zenpower" | "cpu_thermal" | "soc_thermal"
+            );
+            let is_acpi = driver == "acpitz";
+
+            if let Ok(files) = fs::read_dir(&dir) {
+                for f in files.flatten() {
+                    let name = f.file_name();
+                    let name = name.to_string_lossy();
+                    if !(name.starts_with("temp") && name.ends_with("_input")) {
+                        continue;
+                    }
+                    let Ok(raw) = fs::read_to_string(f.path()) else {
+                        continue;
+                    };
+                    let Ok(milli) = raw.trim().parse::<f32>() else {
+                        continue;
+                    };
+                    let c = milli / 1000.0;
+                    if !(10.0..125.0).contains(&c) {
+                        continue;
+                    }
+
+                    if is_cpu_driver {
+                        let label_path = dir.join(name.replace("_input", "_label"));
+                        let label = fs::read_to_string(label_path)
+                            .unwrap_or_default()
+                            .trim()
+                            .to_lowercase();
+                        if label.contains("package") || label == "tctl" || label == "tdie" {
+                            cpu_package = Some(cpu_package.map_or(c, |m| m.max(c)));
+                        }
+                        cpu_max = Some(cpu_max.map_or(c, |m| m.max(c)));
+                    } else if !is_acpi {
+                        fallback_non_acpi = Some(fallback_non_acpi.map_or(c, |m| m.max(c)));
+                    }
+                }
+            }
+        }
+
+        if let Some(t) = cpu_package.or(cpu_max).or(fallback_non_acpi) {
+            return Some(t);
+        }
+    }
+
+    // 2. Último fallback: thermal_zone*
+    let mut max_temp: Option<f32> = None;
+    if let Ok(entries) = fs::read_dir("/sys/class/thermal") {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            if name.to_string_lossy().starts_with("thermal_zone")
+                && let Ok(raw) = fs::read_to_string(entry.path().join("temp"))
+                && let Ok(milli) = raw.trim().parse::<f32>()
+            {
+                let c = milli / 1000.0;
+                if (10.0..125.0).contains(&c) {
+                    max_temp = Some(max_temp.map_or(c, |m| m.max(c)));
+                }
+            }
+        }
+    }
+
+    max_temp
+}
+
+fn read_battery() -> (Option<u8>, bool) {
+    let Ok(entries) = fs::read_dir("/sys/class/power_supply") else {
+        return (None, false);
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with("BAT") {
+            let cap = fs::read_to_string(entry.path().join("capacity"))
+                .ok()
+                .and_then(|s| s.trim().parse::<u8>().ok());
+            let status = fs::read_to_string(entry.path().join("status")).unwrap_or_default();
+            let charging = matches!(status.trim(), "Charging" | "Full");
+            if cap.is_some() {
+                return (cap, charging);
+            }
+        }
+    }
+    (None, false)
+}
+
+fn read_disk_sectors() -> Option<(u64, u64)> {
+    let content = fs::read_to_string("/proc/diskstats").ok()?;
+    let mut read_sectors = 0u64;
+    let mut write_sectors = 0u64;
+
+    for line in content.lines() {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        if cols.len() < 10 {
+            continue;
+        }
+        let dev = cols[2];
+        // Solo discos físicos principales (nvme0n1, sda, vda), ignorando particiones (sda1, nvme0n1p1)
+        let is_whole_disk = (dev.starts_with("nvme") && !dev.contains('p'))
+            || ((dev.starts_with("sd") || dev.starts_with("vd"))
+                && !dev.chars().last().is_some_and(|c| c.is_ascii_digit()));
+        if !is_whole_disk {
+            continue;
+        }
+        read_sectors = read_sectors.saturating_add(cols[5].parse::<u64>().unwrap_or(0));
+        write_sectors = write_sectors.saturating_add(cols[9].parse::<u64>().unwrap_or(0));
+    }
+
+    Some((read_sectors, write_sectors))
+}
+
+fn read_net_bytes() -> Option<(u64, u64)> {
+    let content = fs::read_to_string("/proc/net/dev").ok()?;
+    let mut rx = 0u64;
+    let mut tx = 0u64;
+
+    for line in content.lines().skip(2) {
+        let Some((iface, rest)) = line.split_once(':') else {
+            continue;
+        };
+        if iface.trim() == "lo" {
+            continue;
+        }
+        let cols: Vec<&str> = rest.split_whitespace().collect();
+        if cols.len() >= 9 {
+            rx = rx.saturating_add(cols[0].parse::<u64>().unwrap_or(0));
+            tx = tx.saturating_add(cols[8].parse::<u64>().unwrap_or(0));
+        }
+    }
+
+    Some((rx, tx))
+}
+
+/// Lee GPU %, Temp y VRAM: intenta NVIDIA (`nvidia-smi`) y si no, AMD (`/sys/class/drm`).
+fn read_gpu_stats() -> (Option<f32>, Option<f32>, Option<f32>, Option<f32>) {
+    if let Ok(output) = Command::new("nvidia-smi")
+        .args([
+            "--query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total",
+            "--format=csv,noheader,nounits",
+        ])
+        .output()
+        && output.status.success()
+    {
+        let text = String::from_utf8_lossy(&output.stdout);
+        if let Some(first) = text.lines().next() {
+            let parts: Vec<f32> = first
+                .split(',')
+                .filter_map(|p| p.trim().parse::<f32>().ok())
+                .collect();
+            if parts.len() == 4 {
+                return (
+                    Some(parts[0].clamp(0.0, 100.0)),
+                    Some(parts[1]),
+                    Some(parts[2] / 1024.0),
+                    Some(parts[3] / 1024.0),
+                );
+            }
+        }
+    }
+
+    // Fallback AMD / DRM sysfs
+    if let Ok(entries) = fs::read_dir("/sys/class/drm") {
+        for entry in entries.flatten() {
+            let dev = entry.path().join("device");
+            let busy = fs::read_to_string(dev.join("gpu_busy_percent"))
+                .ok()
+                .and_then(|s| s.trim().parse::<f32>().ok());
+            if let Some(util) = busy {
+                let vram_used = fs::read_to_string(dev.join("mem_info_vram_used"))
+                    .ok()
+                    .and_then(|s| s.trim().parse::<f64>().ok())
+                    .map(|b| (b / 1_073_741_824.0) as f32);
+                let vram_total = fs::read_to_string(dev.join("mem_info_vram_total"))
+                    .ok()
+                    .and_then(|s| s.trim().parse::<f64>().ok())
+                    .map(|b| (b / 1_073_741_824.0) as f32);
+                return (Some(util), None, vram_used, vram_total);
+            }
+        }
+    }
+
+    (None, None, None, None)
+}
