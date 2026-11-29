@@ -1,3 +1,4 @@
+use crate::config::ThresholdsConfig;
 use crate::system::SystemStats;
 use chrono::{Local, Timelike};
 
@@ -34,10 +35,10 @@ impl Mood {
     }
 }
 
-/// Decide el estado de VØRAX y devuelve `(Mood, motivo legible)` por orden de prioridad.
-pub fn evaluate_mood(stats: &SystemStats) -> (Mood, String) {
+/// Decide el estado de VØRAX usando los umbrales configurados y devuelve `(Mood, motivo legible)`.
+pub fn evaluate_mood(stats: &SystemStats, thresholds: &ThresholdsConfig) -> (Mood, String) {
     // 1. Asustado: pico fuerte de CPU o batería crítica desconectada
-    if stats.cpu_percent >= 85.0 {
+    if stats.cpu_percent >= thresholds.cpu_scared {
         return (
             Mood::Scared,
             format!("¡Pico de CPU al {:.0}%!", stats.cpu_percent),
@@ -45,26 +46,26 @@ pub fn evaluate_mood(stats: &SystemStats) -> (Mood, String) {
     }
     if let Some(bat) = stats.battery_percent
         && !stats.battery_charging
-        && bat <= 20
+        && bat <= thresholds.battery_scared
     {
         return (Mood::Scared, format!("¡Batería crítica ({bat}%)!"));
     }
 
     // 2. Derretido: temperatura alta
     if let Some(temp) = stats.temp_celsius
-        && temp >= 72.0
+        && temp >= thresholds.temp_melted_c
     {
         return (Mood::Melted, format!("Me derrito... {temp:.0}°C"));
     }
 
     // 3. Mareado: RAM muy cargada
-    if stats.ram_percent >= 80.0 {
+    if stats.ram_percent >= thresholds.ram_dizzy {
         return (Mood::Dizzy, format!("RAM al {:.0}%...", stats.ram_percent));
     }
 
     // 4. Cansado: muchas horas prendida la PC o batería baja
     let uptime_hours = stats.uptime_secs / 3600;
-    if uptime_hours >= 6 {
+    if uptime_hours >= thresholds.uptime_tired_hours {
         return (
             Mood::Tired,
             format!("Llevamos {uptime_hours}h sin parar..."),
@@ -72,14 +73,14 @@ pub fn evaluate_mood(stats: &SystemStats) -> (Mood, String) {
     }
     if let Some(bat) = stats.battery_percent
         && !stats.battery_charging
-        && bat <= 30
+        && bat <= thresholds.battery_tired
     {
         return (Mood::Tired, format!("Poca energía ({bat}%)"));
     }
 
-    // 5. Dormido: madrugada (01:00 a 05:59)
+    // 5. Dormido: ventana horaria nocturna configurable
     let hour = Local::now().hour();
-    if (1..6).contains(&hour) {
+    if thresholds.is_sleep_hour(hour) {
         return (Mood::Sleep, format!("Madrugada ({hour:02}h)... Zzz"));
     }
 

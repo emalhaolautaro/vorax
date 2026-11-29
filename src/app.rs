@@ -1,3 +1,4 @@
+use crate::config::VoraxConfig;
 use crate::mood::{Mood, evaluate_mood};
 use crate::sprites::SpriteSet;
 use crate::system::{SystemMonitor, SystemStats};
@@ -22,6 +23,7 @@ pub enum Message {
 /// Estado completo del applet en memoria.
 pub struct VoraxApplet {
     core: Core,
+    config: VoraxConfig,
     popup: Option<window::Id>,
     show_settings: bool,
     sprites: SpriteSet,
@@ -46,9 +48,9 @@ impl VoraxApplet {
     }
 
     fn refresh_stats(&mut self) {
-        let include_gpu = self.popup.is_some();
-        self.stats = self.monitor.sample(include_gpu);
-        let (mood, reason) = evaluate_mood(&self.stats);
+        let popup_open = self.popup.is_some();
+        self.stats = self.monitor.sample(popup_open, &self.config.metrics);
+        let (mood, reason) = evaluate_mood(&self.stats, &self.config.thresholds);
         self.auto_mood = mood;
         self.auto_reason = reason;
     }
@@ -70,12 +72,14 @@ impl Application for VoraxApplet {
     }
 
     fn init(core: Core, _flags: Self::Flags) -> (Self, Task<Self::Message>) {
+        let config = VoraxConfig::load();
         let mut monitor = SystemMonitor::new();
-        let stats = monitor.sample(false);
-        let (auto_mood, auto_reason) = evaluate_mood(&stats);
+        let stats = monitor.sample(false, &config.metrics);
+        let (auto_mood, auto_reason) = evaluate_mood(&stats, &config.thresholds);
 
         let app = Self {
             core,
+            config,
             popup: None,
             show_settings: false,
             sprites: SpriteSet::load(),
@@ -93,7 +97,11 @@ impl Application for VoraxApplet {
     }
 
     fn subscription(&self) -> Subscription<Self::Message> {
-        let secs = if self.popup.is_some() { 2 } else { 3 };
+        let secs = if self.popup.is_some() {
+            self.config.polling.effective_popup_secs()
+        } else {
+            self.config.polling.effective_idle_secs()
+        };
         time::every(Duration::from_secs(secs)).map(|_| Message::Tick)
     }
 
@@ -161,6 +169,7 @@ impl Application for VoraxApplet {
         ui::popup(
             &self.core,
             &self.sprites,
+            &self.config,
             &self.stats,
             self.active_mood(),
             self.active_reason(),

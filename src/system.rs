@@ -1,3 +1,4 @@
+use crate::config::MetricsConfig;
 use std::collections::VecDeque;
 use std::fs;
 use std::process::Command;
@@ -57,36 +58,53 @@ impl SystemMonitor {
         }
     }
 
-    /// Toma una lectura del sistema. `popup_open` habilita consultas extra (GPU y Storage)
-    /// solo cuando el popup está visible para mantener ~0% CPU en reposo.
-    pub fn sample(&mut self, popup_open: bool) -> SystemStats {
+    /// Toma una lectura del sistema respetando qué métricas están activas en `MetricsConfig`.
+    /// Si una métrica está apagada (o el popup está cerrado para GPU/Storage), ni siquiera la consulta.
+    pub fn sample(&mut self, popup_open: bool, metrics: &MetricsConfig) -> SystemStats {
         let now = Instant::now();
         let dt_secs = now.duration_since(self.prev_time).as_secs_f32().max(0.2);
         self.prev_time = now;
 
+        // CPU, RAM, Temp, Uptime y Batería alimentan también los estados del personaje
         let cpu_percent = self.sample_cpu();
         let (ram_percent, ram_used_gb, ram_total_gb, swap_used_gb, swap_total_gb) = read_meminfo();
         let temp_celsius = read_max_temp_c();
         let uptime_secs = read_uptime_secs();
-        let (battery_percent, battery_charging, battery_watts) = read_battery();
-
-        let (disk_read_mbs, disk_write_mbs) = self.sample_disk(dt_secs);
-        let (net_rx_mbs, net_tx_mbs) = self.sample_net(dt_secs);
-
-        push_history(&mut self.disk_history, disk_read_mbs + disk_write_mbs);
-        push_history(&mut self.net_history, net_rx_mbs + net_tx_mbs);
-
-        let (gpu_percent, gpu_temp_c, vram_used_gb, vram_total_gb) = if popup_open {
-            read_gpu_stats()
+        let (battery_percent, battery_charging, battery_watts) = if metrics.battery || !popup_open {
+            read_battery()
         } else {
-            (None, None, None, None)
+            (None, false, None)
         };
 
-        let (storage_used_gb, storage_total_gb, storage_percent) = if popup_open {
-            read_storage_home()
+        let (disk_read_mbs, disk_write_mbs) = if metrics.disk {
+            let pair = self.sample_disk(dt_secs);
+            push_history(&mut self.disk_history, pair.0 + pair.1);
+            pair
         } else {
-            (0.0, 0.0, 0.0)
+            (0.0, 0.0)
         };
+
+        let (net_rx_mbs, net_tx_mbs) = if metrics.network {
+            let pair = self.sample_net(dt_secs);
+            push_history(&mut self.net_history, pair.0 + pair.1);
+            pair
+        } else {
+            (0.0, 0.0)
+        };
+
+        let (gpu_percent, gpu_temp_c, vram_used_gb, vram_total_gb) =
+            if popup_open && metrics.needs_gpu_query() {
+                read_gpu_stats()
+            } else {
+                (None, None, None, None)
+            };
+
+        let (storage_used_gb, storage_total_gb, storage_percent) =
+            if popup_open && metrics.storage {
+                read_storage_home()
+            } else {
+                (0.0, 0.0, 0.0)
+            };
 
         SystemStats {
             cpu_percent,

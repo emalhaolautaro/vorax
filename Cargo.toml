@@ -18,6 +18,11 @@ libcosmic = { git = "https://github.com/pop-os/libcosmic.git", default-features 
 # Para leer la hora local (ej. detectar madrugada para el estado `sleep`)
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
+# Persistencia de configuración en ~/.config/vorax/config.toml
+serde = { version = "1", features = ["derive"] }
+toml = "0.5"
+dirs = "7"
+
 [profile.release]
 # Binario más chico y rápido para correr siempre en el panel
 lto = "thin"

@@ -3,6 +3,7 @@ pub mod settings;
 pub mod sparkline;
 
 use crate::app::Message;
+use crate::config::VoraxConfig;
 use crate::icons;
 use crate::mood::Mood;
 use crate::sprites::SpriteSet;
@@ -31,9 +32,11 @@ pub fn panel_button<'a>(core: &'a Core, sprites: &'a SpriteSet, mood: Mood) -> E
 }
 
 /// Ventana popup principal: header, personaje + burbuja, grilla de telemetría y drawer ⚙.
+#[allow(clippy::too_many_arguments)]
 pub fn popup<'a>(
     core: &'a Core,
     sprites: &'a SpriteSet,
+    config: &VoraxConfig,
     stats: &SystemStats,
     mood: Mood,
     reason: String,
@@ -89,162 +92,175 @@ pub fn popup<'a>(
         .push(hero_sprite)
         .push(speech_bubble);
 
-    // 3. Grilla 3×3 de telemetría:
-    //    Fila 1: CPU  · GPU     · NETWORK
-    //    Fila 2: RAM  · VRAM    · SWAP
-    //    Fila 3: DISK · STORAGE · BATTERY
-    let cpu_temp = stats
-        .temp_celsius
-        .map(|t| format!("{t:.0}°C"))
-        .unwrap_or_default();
-    let cpu_card = bar_card(
-        icons::cpu(),
-        "CPU",
-        format!("{:.0}%", stats.cpu_percent),
-        cpu_temp,
-        None,
-        stats.cpu_percent / 100.0,
-    );
+    // 3. Grilla dinámica de hasta 3 columnas (solo dibuja las métricas activas en `config.metrics`)
+    let temp_unit = config.display.temp_unit;
+    let m = &config.metrics;
+    let mut visible_cards: Vec<Element<'a, Message>> = Vec::with_capacity(9);
 
-    let (gpu_val, gpu_right, gpu_frac) = match stats.gpu_percent {
-        Some(pct) => (
-            format!("{pct:.0}%"),
-            stats
-                .gpu_temp_c
-                .map(|t| format!("{t:.0}°C"))
-                .unwrap_or_default(),
-            pct / 100.0,
-        ),
-        None => ("—".to_string(), String::new(), 0.0),
-    };
-    let gpu_card = bar_card(icons::gpu(), "GPU", gpu_val, gpu_right, None, gpu_frac);
+    if m.cpu {
+        let cpu_temp = stats
+            .temp_celsius
+            .map(|t| temp_unit.format(t))
+            .unwrap_or_default();
+        visible_cards.push(bar_card(
+            icons::cpu(),
+            "CPU",
+            format!("{:.0}%", stats.cpu_percent),
+            cpu_temp,
+            None,
+            stats.cpu_percent / 100.0,
+        ));
+    }
 
-    let net_card = spark_card(
-        icons::net(),
-        "NETWORK",
-        format!("↓ {}", format_rate(stats.net_rx_mbs)),
-        format!("↑ {}", format_rate(stats.net_tx_mbs)),
-        stats.net_history.clone(),
-        false,
-    );
-
-    let ram_card = bar_card(
-        icons::ram(),
-        "RAM",
-        format!("{:.1}/{:.0} GB", stats.ram_used_gb, stats.ram_total_gb),
-        String::new(),
-        None,
-        stats.ram_percent / 100.0,
-    );
-
-    let (vram_val, vram_frac) = match (stats.vram_used_gb, stats.vram_total_gb) {
-        (Some(used), Some(total)) if total > 0.0 => {
-            (format!("{used:.1}/{total:.0} GB"), used / total)
-        }
-        _ => ("—".to_string(), 0.0),
-    };
-    let vram_card = bar_card(
-        icons::vram(),
-        "VRAM",
-        vram_val,
-        String::new(),
-        None,
-        vram_frac,
-    );
-
-    let (swap_val, swap_frac) = if stats.swap_total_gb > 0.05 {
-        (
-            format!("{:.1}/{:.0} GB", stats.swap_used_gb, stats.swap_total_gb),
-            stats.swap_used_gb / stats.swap_total_gb,
-        )
-    } else {
-        ("Off".to_string(), 0.0)
-    };
-    let swap_card = bar_card(
-        icons::swap(),
-        "SWAP",
-        swap_val,
-        String::new(),
-        None,
-        swap_frac,
-    );
-
-    let disk_card = spark_card(
-        icons::disk(),
-        "DISK",
-        format!("R {}", format_rate(stats.disk_read_mbs)),
-        format!("W {}", format_rate(stats.disk_write_mbs)),
-        stats.disk_history.clone(),
-        true,
-    );
-
-    let (storage_val, storage_frac) = if stats.storage_total_gb > 0.1 {
-        (
-            format!(
-                "{:.0}/{:.0} GB",
-                stats.storage_used_gb, stats.storage_total_gb
+    if m.gpu {
+        let (gpu_val, gpu_right, gpu_frac) = match stats.gpu_percent {
+            Some(pct) => (
+                format!("{pct:.0}%"),
+                stats
+                    .gpu_temp_c
+                    .map(|t| temp_unit.format(t))
+                    .unwrap_or_default(),
+                pct / 100.0,
             ),
-            stats.storage_percent / 100.0,
-        )
-    } else {
-        ("—".to_string(), 0.0)
-    };
-    let storage_card = bar_card(
-        icons::storage(),
-        "STORAGE (/home)",
-        storage_val,
-        String::new(),
-        None,
-        storage_frac,
-    );
+            None => ("—".to_string(), String::new(), 0.0),
+        };
+        visible_cards.push(bar_card(
+            icons::gpu(),
+            "GPU",
+            gpu_val,
+            gpu_right,
+            None,
+            gpu_frac,
+        ));
+    }
 
-    let (bat_val, bat_right, bat_frac) = match stats.battery_percent {
-        Some(pct) => {
-            let right = match stats.battery_watts {
-                Some(w) if w >= 0.2 => format!("{w:.1}W"),
-                _ if stats.battery_charging => "AC".to_string(),
-                _ => String::new(),
-            };
-            (format!("{pct}%"), right, pct as f32 / 100.0)
+    if m.network {
+        visible_cards.push(spark_card(
+            icons::net(),
+            "NETWORK",
+            format!("↓ {}", format_rate(stats.net_rx_mbs)),
+            format!("↑ {}", format_rate(stats.net_tx_mbs)),
+            stats.net_history.clone(),
+            false,
+        ));
+    }
+
+    if m.ram {
+        visible_cards.push(bar_card(
+            icons::ram(),
+            "RAM",
+            format!("{:.1}/{:.0} GB", stats.ram_used_gb, stats.ram_total_gb),
+            String::new(),
+            None,
+            stats.ram_percent / 100.0,
+        ));
+    }
+
+    if m.vram {
+        let (vram_val, vram_frac) = match (stats.vram_used_gb, stats.vram_total_gb) {
+            (Some(used), Some(total)) if total > 0.0 => {
+                (format!("{used:.1}/{total:.0} GB"), used / total)
+            }
+            _ => ("—".to_string(), 0.0),
+        };
+        visible_cards.push(bar_card(
+            icons::vram(),
+            "VRAM",
+            vram_val,
+            String::new(),
+            None,
+            vram_frac,
+        ));
+    }
+
+    if m.swap {
+        let (swap_val, swap_frac) = if stats.swap_total_gb > 0.05 {
+            (
+                format!("{:.1}/{:.0} GB", stats.swap_used_gb, stats.swap_total_gb),
+                stats.swap_used_gb / stats.swap_total_gb,
+            )
+        } else {
+            ("Off".to_string(), 0.0)
+        };
+        visible_cards.push(bar_card(
+            icons::swap(),
+            "SWAP",
+            swap_val,
+            String::new(),
+            None,
+            swap_frac,
+        ));
+    }
+
+    if m.disk {
+        visible_cards.push(spark_card(
+            icons::disk(),
+            "DISK",
+            format!("R {}", format_rate(stats.disk_read_mbs)),
+            format!("W {}", format_rate(stats.disk_write_mbs)),
+            stats.disk_history.clone(),
+            true,
+        ));
+    }
+
+    if m.storage {
+        let (storage_val, storage_frac) = if stats.storage_total_gb > 0.1 {
+            (
+                format!(
+                    "{:.0}/{:.0} GB",
+                    stats.storage_used_gb, stats.storage_total_gb
+                ),
+                stats.storage_percent / 100.0,
+            )
+        } else {
+            ("—".to_string(), 0.0)
+        };
+        visible_cards.push(bar_card(
+            icons::storage(),
+            "STORAGE (/home)",
+            storage_val,
+            String::new(),
+            None,
+            storage_frac,
+        ));
+    }
+
+    if m.battery {
+        let (bat_val, bat_right, bat_frac) = match stats.battery_percent {
+            Some(pct) => {
+                let right = match stats.battery_watts {
+                    Some(w) if w >= 0.2 => format!("{w:.1}W"),
+                    _ if stats.battery_charging => "AC".to_string(),
+                    _ => String::new(),
+                };
+                (format!("{pct}%"), right, pct as f32 / 100.0)
+            }
+            None => ("AC".to_string(), String::new(), 1.0),
+        };
+        visible_cards.push(bar_card(
+            icons::battery(),
+            "BATTERY",
+            bat_val,
+            bat_right,
+            None,
+            bat_frac,
+        ));
+    }
+
+    // Agrupa las tarjetas visibles en filas de a 3 (rellenando huecos con Space para alinear)
+    let mut grid = Column::new().spacing(8).width(Length::Fill);
+    let mut iter = visible_cards.into_iter();
+    while let Some(c1) = iter.next() {
+        let mut r = Row::new().spacing(8).width(Length::Fill).push(c1);
+        for _ in 0..2 {
+            if let Some(cx) = iter.next() {
+                r = r.push(cx);
+            } else {
+                r = r.push(Space::new().width(Length::FillPortion(1)));
+            }
         }
-        None => ("AC".to_string(), String::new(), 1.0),
-    };
-    let battery_card = bar_card(
-        icons::battery(),
-        "BATTERY",
-        bat_val,
-        bat_right,
-        None,
-        bat_frac,
-    );
-
-    let grid = Column::new()
-        .spacing(8)
-        .width(Length::Fill)
-        .push(
-            Row::new()
-                .spacing(8)
-                .width(Length::Fill)
-                .push(cpu_card)
-                .push(gpu_card)
-                .push(net_card),
-        )
-        .push(
-            Row::new()
-                .spacing(8)
-                .width(Length::Fill)
-                .push(ram_card)
-                .push(vram_card)
-                .push(swap_card),
-        )
-        .push(
-            Row::new()
-                .spacing(8)
-                .width(Length::Fill)
-                .push(disk_card)
-                .push(storage_card)
-                .push(battery_card),
-        );
+        grid = grid.push(r);
+    }
 
     let mut content = Column::new()
         .spacing(8)

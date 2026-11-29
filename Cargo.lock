@@ -5324,7 +5324,10 @@ name = "vorax"
 version = "0.2.0"
 dependencies = [
  "chrono",
+ "dirs",
  "libcosmic",
+ "serde",
+ "toml",
 ]
 
 [[package]]

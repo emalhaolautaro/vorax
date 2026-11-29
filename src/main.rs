@@ -1,4 +1,5 @@
 mod app;
+mod config;
 mod icons;
 mod mood;
 mod sprites;
