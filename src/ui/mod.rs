@@ -89,7 +89,10 @@ pub fn popup<'a>(
         .push(hero_sprite)
         .push(speech_bubble);
 
-    // 3. Grilla de tarjetas de telemetría
+    // 3. Grilla 3×3 de telemetría:
+    //    Fila 1: CPU  · GPU     · NETWORK
+    //    Fila 2: RAM  · VRAM    · SWAP
+    //    Fila 3: DISK · STORAGE · BATTERY
     let cpu_temp = stats
         .temp_celsius
         .map(|t| format!("{t:.0}°C"))
@@ -101,23 +104,6 @@ pub fn popup<'a>(
         cpu_temp,
         None,
         stats.cpu_percent / 100.0,
-    );
-
-    let swap_line = if stats.swap_total_gb > 0.05 {
-        Some(format!(
-            "Swap {:.1} / {:.0} GB",
-            stats.swap_used_gb, stats.swap_total_gb
-        ))
-    } else {
-        None
-    };
-    let ram_card = bar_card(
-        icons::ram(),
-        "RAM",
-        format!("{:.1} / {:.0} GB", stats.ram_used_gb, stats.ram_total_gb),
-        String::new(),
-        swap_line,
-        stats.ram_percent / 100.0,
     );
 
     let (gpu_val, gpu_right, gpu_frac) = match stats.gpu_percent {
@@ -133,9 +119,27 @@ pub fn popup<'a>(
     };
     let gpu_card = bar_card(icons::gpu(), "GPU", gpu_val, gpu_right, None, gpu_frac);
 
+    let net_card = spark_card(
+        icons::net(),
+        "NETWORK",
+        format!("↓ {}", format_rate(stats.net_rx_mbs)),
+        format!("↑ {}", format_rate(stats.net_tx_mbs)),
+        stats.net_history.clone(),
+        false,
+    );
+
+    let ram_card = bar_card(
+        icons::ram(),
+        "RAM",
+        format!("{:.1}/{:.0} GB", stats.ram_used_gb, stats.ram_total_gb),
+        String::new(),
+        None,
+        stats.ram_percent / 100.0,
+    );
+
     let (vram_val, vram_frac) = match (stats.vram_used_gb, stats.vram_total_gb) {
         (Some(used), Some(total)) if total > 0.0 => {
-            (format!("{used:.1} / {total:.0} GB"), used / total)
+            (format!("{used:.1}/{total:.0} GB"), used / total)
         }
         _ => ("—".to_string(), 0.0),
     };
@@ -148,6 +152,23 @@ pub fn popup<'a>(
         vram_frac,
     );
 
+    let (swap_val, swap_frac) = if stats.swap_total_gb > 0.05 {
+        (
+            format!("{:.1}/{:.0} GB", stats.swap_used_gb, stats.swap_total_gb),
+            stats.swap_used_gb / stats.swap_total_gb,
+        )
+    } else {
+        ("Off".to_string(), 0.0)
+    };
+    let swap_card = bar_card(
+        icons::swap(),
+        "SWAP",
+        swap_val,
+        String::new(),
+        None,
+        swap_frac,
+    );
+
     let disk_card = spark_card(
         icons::disk(),
         "DISK",
@@ -157,26 +178,78 @@ pub fn popup<'a>(
         true,
     );
 
-    let net_card = spark_card(
-        icons::net(),
-        "NETWORK",
-        format!("↓ {}", format_rate(stats.net_rx_mbs)),
-        format!("↑ {}", format_rate(stats.net_tx_mbs)),
-        stats.net_history.clone(),
-        false,
+    let (storage_val, storage_frac) = if stats.storage_total_gb > 0.1 {
+        (
+            format!(
+                "{:.0}/{:.0} GB",
+                stats.storage_used_gb, stats.storage_total_gb
+            ),
+            stats.storage_percent / 100.0,
+        )
+    } else {
+        ("—".to_string(), 0.0)
+    };
+    let storage_card = bar_card(
+        icons::storage(),
+        "STORAGE (/home)",
+        storage_val,
+        String::new(),
+        None,
+        storage_frac,
+    );
+
+    let (bat_val, bat_right, bat_frac) = match stats.battery_percent {
+        Some(pct) => {
+            let right = match stats.battery_watts {
+                Some(w) if w >= 0.2 => format!("{w:.1}W"),
+                _ if stats.battery_charging => "AC".to_string(),
+                _ => String::new(),
+            };
+            (format!("{pct}%"), right, pct as f32 / 100.0)
+        }
+        None => ("AC".to_string(), String::new(), 1.0),
+    };
+    let battery_card = bar_card(
+        icons::battery(),
+        "BATTERY",
+        bat_val,
+        bat_right,
+        None,
+        bat_frac,
     );
 
     let grid = Column::new()
         .spacing(8)
         .width(Length::Fill)
-        .push(Row::new().spacing(8).width(Length::Fill).push(cpu_card).push(ram_card))
-        .push(Row::new().spacing(8).width(Length::Fill).push(gpu_card).push(vram_card))
-        .push(Row::new().spacing(8).width(Length::Fill).push(disk_card).push(net_card));
+        .push(
+            Row::new()
+                .spacing(8)
+                .width(Length::Fill)
+                .push(cpu_card)
+                .push(gpu_card)
+                .push(net_card),
+        )
+        .push(
+            Row::new()
+                .spacing(8)
+                .width(Length::Fill)
+                .push(ram_card)
+                .push(vram_card)
+                .push(swap_card),
+        )
+        .push(
+            Row::new()
+                .spacing(8)
+                .width(Length::Fill)
+                .push(disk_card)
+                .push(storage_card)
+                .push(battery_card),
+        );
 
     let mut content = Column::new()
         .spacing(10)
         .padding(14)
-        .width(Length::Fixed(430.0))
+        .width(Length::Fixed(580.0))
         .push(header)
         .push(divider::horizontal::default())
         .push(hero)

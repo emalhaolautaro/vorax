@@ -117,10 +117,10 @@ impl Application for VoraxApplet {
                     None,
                 );
                 popup_settings.positioner.size_limits = Limits::NONE
-                    .min_width(430.0)
-                    .max_width(430.0)
+                    .min_width(580.0)
+                    .max_width(580.0)
                     .min_height(320.0)
-                    .max_height(600.0);
+                    .max_height(640.0);
 
                 get_popup(popup_settings)
             }

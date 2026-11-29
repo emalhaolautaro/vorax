@@ -14,6 +14,9 @@ pub struct SystemStats {
     pub ram_total_gb: f32,
     pub swap_used_gb: f32,
     pub swap_total_gb: f32,
+    pub storage_used_gb: f32,
+    pub storage_total_gb: f32,
+    pub storage_percent: f32,
     pub temp_celsius: Option<f32>,
     pub gpu_percent: Option<f32>,
     pub gpu_temp_c: Option<f32>,
@@ -28,6 +31,7 @@ pub struct SystemStats {
     pub uptime_secs: u64,
     pub battery_percent: Option<u8>,
     pub battery_charging: bool,
+    pub battery_watts: Option<f32>,
 }
 
 /// Guarda las lecturas anteriores para calcular deltas (CPU %, Disk MB/s, Net MB/s) e historial.
@@ -53,9 +57,9 @@ impl SystemMonitor {
         }
     }
 
-    /// Toma una lectura del sistema. `include_gpu` solo consulta `nvidia-smi` cuando
-    /// el popup está abierto para mantener el consumo en ~0% CPU en reposo.
-    pub fn sample(&mut self, include_gpu: bool) -> SystemStats {
+    /// Toma una lectura del sistema. `popup_open` habilita consultas extra (GPU y Storage)
+    /// solo cuando el popup está visible para mantener ~0% CPU en reposo.
+    pub fn sample(&mut self, popup_open: bool) -> SystemStats {
         let now = Instant::now();
         let dt_secs = now.duration_since(self.prev_time).as_secs_f32().max(0.2);
         self.prev_time = now;
@@ -64,7 +68,7 @@ impl SystemMonitor {
         let (ram_percent, ram_used_gb, ram_total_gb, swap_used_gb, swap_total_gb) = read_meminfo();
         let temp_celsius = read_max_temp_c();
         let uptime_secs = read_uptime_secs();
-        let (battery_percent, battery_charging) = read_battery();
+        let (battery_percent, battery_charging, battery_watts) = read_battery();
 
         let (disk_read_mbs, disk_write_mbs) = self.sample_disk(dt_secs);
         let (net_rx_mbs, net_tx_mbs) = self.sample_net(dt_secs);
@@ -72,10 +76,16 @@ impl SystemMonitor {
         push_history(&mut self.disk_history, disk_read_mbs + disk_write_mbs);
         push_history(&mut self.net_history, net_rx_mbs + net_tx_mbs);
 
-        let (gpu_percent, gpu_temp_c, vram_used_gb, vram_total_gb) = if include_gpu {
+        let (gpu_percent, gpu_temp_c, vram_used_gb, vram_total_gb) = if popup_open {
             read_gpu_stats()
         } else {
             (None, None, None, None)
+        };
+
+        let (storage_used_gb, storage_total_gb, storage_percent) = if popup_open {
+            read_storage_home()
+        } else {
+            (0.0, 0.0, 0.0)
         };
 
         SystemStats {
@@ -85,6 +95,9 @@ impl SystemMonitor {
             ram_total_gb,
             swap_used_gb,
             swap_total_gb,
+            storage_used_gb,
+            storage_total_gb,
+            storage_percent,
             temp_celsius,
             gpu_percent,
             gpu_temp_c,
@@ -99,6 +112,7 @@ impl SystemMonitor {
             uptime_secs,
             battery_percent,
             battery_charging,
+            battery_watts,
         }
     }
 
@@ -327,24 +341,79 @@ fn read_max_temp_c() -> Option<f32> {
     max_temp
 }
 
-fn read_battery() -> (Option<u8>, bool) {
+fn read_battery() -> (Option<u8>, bool, Option<f32>) {
     let Ok(entries) = fs::read_dir("/sys/class/power_supply") else {
-        return (None, false);
+        return (None, false, None);
     };
     for entry in entries.flatten() {
         let name = entry.file_name();
         if name.to_string_lossy().starts_with("BAT") {
-            let cap = fs::read_to_string(entry.path().join("capacity"))
+            let dir = entry.path();
+            let cap = fs::read_to_string(dir.join("capacity"))
                 .ok()
                 .and_then(|s| s.trim().parse::<u8>().ok());
-            let status = fs::read_to_string(entry.path().join("status")).unwrap_or_default();
-            let charging = matches!(status.trim(), "Charging" | "Full");
+            let status = fs::read_to_string(dir.join("status")).unwrap_or_default();
+            let charging = matches!(status.trim(), "Charging" | "Full" | "Not charging");
+
+            // Potencia en Watts: intenta `power_now` (µW) o `voltage_now` (µV) * `current_now` (µA)
+            let watts = fs::read_to_string(dir.join("power_now"))
+                .ok()
+                .and_then(|s| s.trim().parse::<f64>().ok())
+                .map(|uw| (uw.abs() / 1_000_000.0) as f32)
+                .or_else(|| {
+                    let v = fs::read_to_string(dir.join("voltage_now"))
+                        .ok()?
+                        .trim()
+                        .parse::<f64>()
+                        .ok()?;
+                    let a = fs::read_to_string(dir.join("current_now"))
+                        .ok()?
+                        .trim()
+                        .parse::<f64>()
+                        .ok()?;
+                    Some(((v * a.abs()) / 1_000_000_000_000.0) as f32)
+                });
+
             if cap.is_some() {
-                return (cap, charging);
+                return (cap, charging, watts);
             }
         }
     }
-    (None, false)
+    (None, false, None)
+}
+
+/// Lee el espacio usado/total de `/home` (con fallback automático a `/`).
+fn read_storage_home() -> (f32, f32, f32) {
+    let target = if std::path::Path::new("/home").exists() {
+        "/home"
+    } else {
+        "/"
+    };
+    let Ok(output) = Command::new("df").args(["-B1", target]).output() else {
+        return (0.0, 0.0, 0.0);
+    };
+    if !output.status.success() {
+        return (0.0, 0.0, 0.0);
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let Some(line) = text.lines().nth(1) else {
+        return (0.0, 0.0, 0.0);
+    };
+    let cols: Vec<&str> = line.split_whitespace().collect();
+    if cols.len() < 4 {
+        return (0.0, 0.0, 0.0);
+    }
+    let total_b = cols[1].parse::<f64>().unwrap_or(0.0);
+    let used_b = cols[2].parse::<f64>().unwrap_or(0.0);
+    if total_b <= 0.0 {
+        return (0.0, 0.0, 0.0);
+    }
+    let gib = 1_073_741_824.0;
+    (
+        (used_b / gib) as f32,
+        (total_b / gib) as f32,
+        ((used_b / total_b) * 100.0) as f32,
+    )
 }
 
 fn read_disk_sectors() -> Option<(u64, u64)> {

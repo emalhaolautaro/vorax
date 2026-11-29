@@ -114,27 +114,22 @@ pub fn bar_card<'a>(
 pub fn spark_card<'a>(
     ic: icon::Handle,
     title: &'static str,
-    left_rate: String,
-    right_rate: String,
+    line1: String,
+    line2: String,
     points: Vec<f32>,
     use_accent: bool,
 ) -> Element<'a, Message> {
-    let rates_row = Row::new()
-        .width(Length::Fill)
-        .push(text::caption(left_rate))
-        .push(Space::new().width(Length::Fill))
-        .push(text::caption(right_rate));
-
     let text_col = Column::new()
-        .spacing(2)
+        .spacing(1)
         .width(Length::Fill)
         .push(text::caption(title))
-        .push(rates_row);
+        .push(text::caption(line1))
+        .push(text::caption(line2));
 
     let top_row = Row::new()
-        .spacing(10)
+        .spacing(8)
         .align_y(Alignment::Center)
-        .push(icon::icon(ic).size(24))
+        .push(icon::icon(ic).size(22))
         .push(text_col);
 
     let body = Column::new()
