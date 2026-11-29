@@ -76,7 +76,7 @@ pub fn bar_card<'a>(
 ) -> Element<'a, Message> {
     let mut val_row = Row::new()
         .align_y(Alignment::Center)
-        .push(text::title4(primary_value));
+        .push(text::body(primary_value).size(15));
     if !right_value.is_empty() {
         val_row = val_row
             .push(Space::new().width(Length::Fill))
@@ -90,13 +90,13 @@ pub fn bar_card<'a>(
         .push(val_row);
 
     let top_row = Row::new()
-        .spacing(10)
+        .spacing(8)
         .align_y(Alignment::Center)
-        .push(icon::icon(ic).size(24))
+        .push(icon::icon(ic).size(20))
         .push(text_col);
 
     let mut body = Column::new()
-        .spacing(8)
+        .spacing(6)
         .push(top_row)
         .push(accent_bar(fraction));
 
@@ -105,8 +105,9 @@ pub fn bar_card<'a>(
     }
 
     container(body)
-        .padding(10)
+        .padding([8, 10])
         .width(Length::FillPortion(1))
+        .height(Length::Fixed(72.0))
         .class(theme::Container::custom(card_style))
         .into()
 }
@@ -114,32 +115,38 @@ pub fn bar_card<'a>(
 pub fn spark_card<'a>(
     ic: icon::Handle,
     title: &'static str,
-    line1: String,
-    line2: String,
+    left_rate: String,
+    right_rate: String,
     points: Vec<f32>,
     use_accent: bool,
 ) -> Element<'a, Message> {
+    let rates_row = Row::new()
+        .width(Length::Fill)
+        .push(text::caption(left_rate))
+        .push(Space::new().width(Length::Fill))
+        .push(text::caption(right_rate));
+
     let text_col = Column::new()
-        .spacing(1)
+        .spacing(2)
         .width(Length::Fill)
         .push(text::caption(title))
-        .push(text::caption(line1))
-        .push(text::caption(line2));
+        .push(rates_row);
 
     let top_row = Row::new()
         .spacing(8)
         .align_y(Alignment::Center)
-        .push(icon::icon(ic).size(22))
+        .push(icon::icon(ic).size(20))
         .push(text_col);
 
     let body = Column::new()
-        .spacing(6)
+        .spacing(4)
         .push(top_row)
         .push(Sparkline::view(points, use_accent));
 
     container(body)
-        .padding(10)
+        .padding([8, 10])
         .width(Length::FillPortion(1))
+        .height(Length::Fixed(72.0))
         .class(theme::Container::custom(card_style))
         .into()
 }

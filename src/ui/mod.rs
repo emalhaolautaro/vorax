@@ -9,7 +9,7 @@ use crate::sprites::SpriteSet;
 use crate::system::{SystemStats, format_rate};
 use cards::{bar_card, spark_card};
 use cosmic::app::Core;
-use cosmic::iced::{Alignment, Border, Color, Length};
+use cosmic::iced::{Alignment, Border, Color, Length, Limits};
 use cosmic::widget::{Column, Row, Space, button, container, divider, icon, text};
 use cosmic::{Element, theme};
 use settings::settings_drawer;
@@ -60,11 +60,11 @@ pub fn popup<'a>(
         .push(settings_btn)
         .push(close_btn);
 
-    // 2. Hero: personaje grande + burbuja de diálogo
-    let hero_sprite = sprites.view(mood, 80.0);
+    // 2. Hero: personaje + burbuja de diálogo (compacto para priorizar proporción horizontal)
+    let hero_sprite = sprites.view(mood, 62.0);
 
     let speech_bubble = container(text::body(reason))
-        .padding([10, 14])
+        .padding([8, 14])
         .width(Length::Fill)
         .class(theme::Container::custom(|t| {
             let c = t.cosmic();
@@ -76,15 +76,15 @@ pub fn popup<'a>(
                 border: Border {
                     color: border_col,
                     width: 1.0,
-                    radius: 14.0.into(),
+                    radius: 12.0.into(),
                 },
                 ..Default::default()
             }
         }));
 
     let hero = Row::new()
-        .spacing(14)
-        .padding([4, 6])
+        .spacing(12)
+        .padding([2, 4])
         .align_y(Alignment::Center)
         .push(hero_sprite)
         .push(speech_bubble);
@@ -247,9 +247,9 @@ pub fn popup<'a>(
         );
 
     let mut content = Column::new()
-        .spacing(10)
-        .padding(14)
-        .width(Length::Fixed(580.0))
+        .spacing(8)
+        .padding([10, 14])
+        .width(Length::Fixed(680.0))
         .push(header)
         .push(divider::horizontal::default())
         .push(hero)
@@ -259,5 +259,14 @@ pub fn popup<'a>(
         content = content.push(settings_drawer(stats, manual_mood));
     }
 
-    core.applet.popup_container(content).into()
+    core.applet
+        .popup_container(content)
+        .limits(
+            Limits::NONE
+                .min_width(680.0)
+                .max_width(680.0)
+                .min_height(200.0)
+                .max_height(800.0),
+        )
+        .into()
 }
