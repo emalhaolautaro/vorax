@@ -1,4 +1,5 @@
 mod app;
+mod composure;
 mod config;
 mod i18n;
 mod icons;

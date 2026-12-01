@@ -1,3 +1,4 @@
+use crate::composure::Composure;
 use crate::config::VoraxConfig;
 use crate::config::display::{Language, TempUnit};
 use crate::i18n;
@@ -64,6 +65,8 @@ pub enum Message {
 pub struct VoraxApplet {
     core: Core,
     config: VoraxConfig,
+    #[allow(dead_code)]
+    composure: Composure,
     popup: Option<window::Id>,
     show_settings: bool,
     settings_tab: SettingsTab,
@@ -169,6 +172,7 @@ impl Application for VoraxApplet {
 
     fn init(core: Core, _flags: Self::Flags) -> (Self, Task<Self::Message>) {
         let config = VoraxConfig::load();
+        let composure = Composure::detect();
         let mut monitor = SystemMonitor::new();
         let stats = monitor.sample(false, &config.metrics);
         let (auto_mood, auto_reason) = evaluate_mood(&stats, &config.thresholds, &config.display);
@@ -176,6 +180,7 @@ impl Application for VoraxApplet {
         let app = Self {
             core,
             config,
+            composure,
             popup: None,
             show_settings: false,
             settings_tab: SettingsTab::default(),
