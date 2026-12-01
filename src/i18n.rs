@@ -339,3 +339,42 @@ pub fn lbl_physical_disks(lang: Language) -> &'static str {
         Language::En => "Physical disks & partitions",
     }
 }
+
+pub fn lbl_bat_health(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Salud de la celda",
+        Language::En => "Cell health",
+    }
+}
+
+pub fn lbl_bat_cycles(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Ciclos",
+        Language::En => "Cycles",
+    }
+}
+
+pub fn lbl_bat_none(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Equipo de escritorio (sin batería detectada).",
+        Language::En => "Desktop system (no battery detected).",
+    }
+}
+
+pub fn lbl_power_profile(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Perfil de energía",
+        Language::En => "Power profile",
+    }
+}
+
+pub fn power_profile_label(lang: Language, profile: crate::system::PowerProfile) -> &'static str {
+    match (lang, profile) {
+        (Language::Es, crate::system::PowerProfile::Battery) => "Ahorro",
+        (Language::Es, crate::system::PowerProfile::Balanced) => "Balanceado",
+        (Language::Es, crate::system::PowerProfile::Performance) => "Rendimiento",
+        (Language::En, crate::system::PowerProfile::Battery) => "Battery",
+        (Language::En, crate::system::PowerProfile::Balanced) => "Balanced",
+        (Language::En, crate::system::PowerProfile::Performance) => "Performance",
+    }
+}

@@ -4,7 +4,7 @@ use crate::config::display::{Language, TempUnit};
 use crate::i18n;
 use crate::mood::{Mood, evaluate_mood};
 use crate::sprites::SpriteSet;
-use crate::system::{DetailData, SystemMonitor, SystemStats};
+use crate::system::{DetailData, PowerProfile, SystemMonitor, SystemStats, set_power_profile};
 use crate::ui;
 use crate::ui::detail::DetailModule;
 use crate::ui::settings::SettingsTab;
@@ -56,6 +56,7 @@ pub enum Message {
     SelectSettingsTab(SettingsTab),
     OpenDetail(DetailModule),
     CloseDetail,
+    SetPowerProfile(PowerProfile),
     Tick,
     SetManualMood(Option<Mood>),
     Config(ConfigMsg),
@@ -118,7 +119,10 @@ impl VoraxApplet {
             Some(DetailModule::Disk) => {
                 Some(DetailData::Disk(self.monitor.sample_disk_detail(&self.composure)))
             }
-            _ => None,
+            Some(DetailModule::Battery) => Some(DetailData::Battery(
+                self.monitor.sample_battery_detail(&self.composure),
+            )),
+            None => None,
         };
     }
 
@@ -293,6 +297,11 @@ impl Application for VoraxApplet {
             }
             Message::CloseDetail => {
                 self.clear_detail();
+                Task::none()
+            }
+            Message::SetPowerProfile(profile) => {
+                set_power_profile(self.composure.power_profiles, profile);
+                self.refresh_active_detail();
                 Task::none()
             }
             Message::Tick => {
