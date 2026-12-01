@@ -234,3 +234,24 @@ pub fn lbl_back(lang: Language) -> &'static str {
         Language::En => "← Back",
     }
 }
+
+pub fn lbl_loading(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Cargando...",
+        Language::En => "Loading...",
+    }
+}
+
+pub fn lbl_cpu_threads(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Uso por hilo",
+        Language::En => "Per-thread usage",
+    }
+}
+
+pub fn lbl_top_cpu_procs(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Top 5 procesos (CPU)",
+        Language::En => "Top 5 processes (CPU)",
+    }
+}

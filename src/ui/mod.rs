@@ -9,7 +9,7 @@ use crate::config::VoraxConfig;
 use crate::icons;
 use crate::mood::Mood;
 use crate::sprites::SpriteSet;
-use crate::system::{SystemStats, format_rate};
+use crate::system::{CpuDetail, SystemStats, format_rate};
 use cards::{bar_card, spark_card};
 use cosmic::app::Core;
 use cosmic::iced::{Alignment, Border, Color, Length, Limits};
@@ -48,6 +48,7 @@ pub fn popup<'a>(
     show_settings: bool,
     settings_tab: SettingsTab,
     active_detail: Option<DetailModule>,
+    cpu_detail: Option<&CpuDetail>,
 ) -> Element<'a, Message> {
     // 1. Header: mini sprite + "VØRAX" + ⚙ + ✕
     let mini_icon = sprites.view(Mood::Idle, 20.0);
@@ -102,7 +103,7 @@ pub fn popup<'a>(
     //    - Si hay un módulo abierto -> escotilla fija con scroll y `← Volver`
     //    - Si no -> grilla 3×2 de módulos clickeables
     let main_body: Element<'a, Message> = if let Some(module) = active_detail {
-        detail::view(module, config.display.language, composure)
+        detail::view(module, config.display.language, composure, cpu_detail)
     } else {
         telemetry_grid(config, stats)
     };

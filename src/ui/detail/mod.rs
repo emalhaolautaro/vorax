@@ -1,8 +1,11 @@
+mod cpu;
+
 use crate::app::Message;
 use crate::composure::{Composure, GpuBackend, PowerProfileBackend};
 use crate::config::display::Language;
 use crate::i18n;
 use crate::icons;
+use crate::system::CpuDetail;
 use cosmic::iced::{Alignment, Border, Color, Length};
 use cosmic::widget::{Column, Row, Space, button, container, divider, icon, scrollable, text};
 use cosmic::{Element, font, theme};
@@ -26,6 +29,7 @@ pub fn view<'a>(
     module: DetailModule,
     lang: Language,
     composure: &Composure,
+    cpu_detail: Option<&CpuDetail>,
 ) -> Element<'a, Message> {
     let (ic, title) = match module {
         DetailModule::Cpu => (icons::cpu(), "CPU"),
@@ -47,12 +51,17 @@ pub fn view<'a>(
         .push(text::body(title).size(15).font(font::bold()))
         .push(Space::new().width(Length::Fill));
 
-    // Placeholder visual para Paso 2: muestra lo que detectó `Composure` para este módulo.
-    let summary_lines = composure_summary(module, lang, composure);
-    let mut inner = Column::new().spacing(6).padding([4, 2]).width(Length::Fill);
-    for line in summary_lines {
-        inner = inner.push(text::body(line).size(13));
-    }
+    let inner: Element<'a, Message> = match module {
+        DetailModule::Cpu => cpu::view(lang, cpu_detail),
+        _ => {
+            let summary_lines = composure_summary(module, lang, composure);
+            let mut col = Column::new().spacing(6).padding([4, 2]).width(Length::Fill);
+            for line in summary_lines {
+                col = col.push(text::body(line).size(13));
+            }
+            col.into()
+        }
+    };
 
     let scroll_body = scrollable(inner)
         .width(Length::Fill)

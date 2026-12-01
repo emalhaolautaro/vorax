@@ -4,7 +4,7 @@ use crate::config::display::{Language, TempUnit};
 use crate::i18n;
 use crate::mood::{Mood, evaluate_mood};
 use crate::sprites::SpriteSet;
-use crate::system::{SystemMonitor, SystemStats};
+use crate::system::{CpuDetail, SystemMonitor, SystemStats};
 use crate::ui;
 use crate::ui::detail::DetailModule;
 use crate::ui::settings::SettingsTab;
@@ -70,6 +70,7 @@ pub struct VoraxApplet {
     show_settings: bool,
     settings_tab: SettingsTab,
     active_detail: Option<DetailModule>,
+    cpu_detail: Option<CpuDetail>,
     sprites: SpriteSet,
     monitor: SystemMonitor,
     stats: SystemStats,
@@ -98,6 +99,16 @@ impl VoraxApplet {
             evaluate_mood(&self.stats, &self.config.thresholds, &self.config.display);
         self.auto_mood = mood;
         self.auto_reason = reason;
+
+        if popup_open && self.active_detail == Some(DetailModule::Cpu) {
+            self.cpu_detail = Some(self.monitor.sample_cpu_detail());
+        }
+    }
+
+    fn clear_detail(&mut self) {
+        self.active_detail = None;
+        self.cpu_detail = None;
+        self.monitor.reset_cpu_detail();
     }
 
     fn apply_config(&mut self, msg: ConfigMsg) {
@@ -182,6 +193,7 @@ impl Application for VoraxApplet {
             show_settings: false,
             settings_tab: SettingsTab::default(),
             active_detail: None,
+            cpu_detail: None,
             sprites: SpriteSet::load(),
             monitor,
             stats,
@@ -210,7 +222,7 @@ impl Application for VoraxApplet {
             Message::TogglePopup => {
                 if let Some(id) = self.popup.take() {
                     self.show_settings = false;
-                    self.active_detail = None;
+                    self.clear_detail();
                     return destroy_popup(id);
                 }
 
@@ -235,7 +247,7 @@ impl Application for VoraxApplet {
             }
             Message::ClosePopup => {
                 self.show_settings = false;
-                self.active_detail = None;
+                self.clear_detail();
                 if let Some(id) = self.popup.take() {
                     return destroy_popup(id);
                 }
@@ -245,7 +257,7 @@ impl Application for VoraxApplet {
                 if self.popup.as_ref() == Some(&id) {
                     self.popup = None;
                     self.show_settings = false;
-                    self.active_detail = None;
+                    self.clear_detail();
                 }
                 Task::none()
             }
@@ -259,10 +271,13 @@ impl Application for VoraxApplet {
             }
             Message::OpenDetail(module) => {
                 self.active_detail = Some(module);
+                if module == DetailModule::Cpu {
+                    self.cpu_detail = Some(self.monitor.sample_cpu_detail());
+                }
                 Task::none()
             }
             Message::CloseDetail => {
-                self.active_detail = None;
+                self.clear_detail();
                 Task::none()
             }
             Message::Tick => {
@@ -297,6 +312,7 @@ impl Application for VoraxApplet {
             self.show_settings,
             self.settings_tab,
             self.active_detail,
+            self.cpu_detail.as_ref(),
         )
     }
 

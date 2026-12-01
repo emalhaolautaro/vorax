@@ -35,10 +35,26 @@ pub struct SystemStats {
     pub battery_watts: Option<f32>,
 }
 
+/// Proceso con mayor consumo de CPU (para la vista expandida de CPU).
+#[derive(Debug, Clone)]
+pub struct CpuProc {
+    pub pid: u32,
+    pub name: String,
+    pub cpu_percent: f32,
+}
+
+/// Datos bajo demanda de la vista expandida de CPU (solo se consulta mientras está abierta).
+#[derive(Debug, Clone, Default)]
+pub struct CpuDetail {
+    pub per_core: Vec<f32>,
+    pub top_procs: Vec<CpuProc>,
+}
+
 /// Guarda las lecturas anteriores para calcular deltas (CPU %, Disk MB/s, Net MB/s) e historial.
 #[derive(Debug)]
 pub struct SystemMonitor {
     prev_cpu: Option<(u64, u64)>,
+    prev_cores: Vec<(u64, u64)>,
     prev_disk: Option<(u64, u64)>, // (read_sectors, write_sectors)
     prev_net: Option<(u64, u64)>,  // (rx_bytes, tx_bytes)
     prev_time: Instant,
@@ -50,11 +66,46 @@ impl SystemMonitor {
     pub fn new() -> Self {
         Self {
             prev_cpu: read_cpu_ticks(),
+            prev_cores: Vec::new(),
             prev_disk: read_disk_sectors(),
             prev_net: read_net_bytes(),
             prev_time: Instant::now(),
             disk_history: VecDeque::from(vec![0.0; HISTORY_LEN]),
             net_history: VecDeque::from(vec![0.0; HISTORY_LEN]),
+        }
+    }
+
+    /// Limpia el estado de deltas por núcleo al salir de la vista detalle de CPU.
+    pub fn reset_cpu_detail(&mut self) {
+        self.prev_cores.clear();
+    }
+
+    /// Consulta bajo demanda: % por cada hilo/núcleo (`/proc/stat`) + Top 5 procesos por CPU.
+    pub fn sample_cpu_detail(&mut self) -> CpuDetail {
+        let current = read_per_core_ticks();
+        let per_core = if self.prev_cores.len() == current.len() {
+            current
+                .iter()
+                .zip(self.prev_cores.iter())
+                .map(|(&(tot, idle), &(ptot, pidle))| {
+                    let dt = tot.saturating_sub(ptot);
+                    let di = idle.saturating_sub(pidle);
+                    if dt > 0 {
+                        (((dt.saturating_sub(di)) as f32 / dt as f32) * 100.0).clamp(0.0, 100.0)
+                    } else {
+                        0.0
+                    }
+                })
+                .collect()
+        } else {
+            vec![0.0; current.len()]
+        };
+        self.prev_cores = current;
+
+        let top_procs = read_top_cpu_procs(5);
+        CpuDetail {
+            per_core,
+            top_procs,
         }
     }
 
@@ -214,7 +265,29 @@ pub fn format_rate(mbs: f32) -> String {
 fn read_cpu_ticks() -> Option<(u64, u64)> {
     let content = fs::read_to_string("/proc/stat").ok()?;
     let first = content.lines().next()?;
-    let nums: Vec<u64> = first
+    parse_cpu_line(first)
+}
+
+fn read_per_core_ticks() -> Vec<(u64, u64)> {
+    let Ok(content) = fs::read_to_string("/proc/stat") else {
+        return Vec::new();
+    };
+    content
+        .lines()
+        .skip(1)
+        .take_while(|line| {
+            line.starts_with("cpu")
+                && line
+                    .as_bytes()
+                    .get(3)
+                    .is_some_and(|b| b.is_ascii_digit())
+        })
+        .filter_map(parse_cpu_line)
+        .collect()
+}
+
+fn parse_cpu_line(line: &str) -> Option<(u64, u64)> {
+    let nums: Vec<u64> = line
         .split_whitespace()
         .skip(1)
         .filter_map(|s| s.parse::<u64>().ok())
@@ -225,6 +298,44 @@ fn read_cpu_ticks() -> Option<(u64, u64)> {
     let idle = nums[3] + nums.get(4).copied().unwrap_or(0);
     let total: u64 = nums.iter().sum();
     Some((total, idle))
+}
+
+fn read_top_cpu_procs(limit: usize) -> Vec<CpuProc> {
+    let Ok(output) = Command::new("ps")
+        .args(["-eo", "pid=,pcpu=,comm=", "--sort=-pcpu"])
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut list = Vec::with_capacity(limit);
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        let Some(pid_s) = parts.next() else { continue };
+        let Some(cpu_s) = parts.next() else { continue };
+        let rest: Vec<&str> = parts.collect();
+        if rest.is_empty() {
+            continue;
+        }
+        let Ok(pid) = pid_s.parse::<u32>() else { continue };
+        let Ok(cpu_percent) = cpu_s.parse::<f32>() else { continue };
+        let name = rest.join(" ");
+        if name == "ps" {
+            continue;
+        }
+        list.push(CpuProc {
+            pid,
+            name,
+            cpu_percent,
+        });
+        if list.len() >= limit {
+            break;
+        }
+    }
+    list
 }
 
 fn read_meminfo() -> (f32, f32, f32, f32, f32) {
