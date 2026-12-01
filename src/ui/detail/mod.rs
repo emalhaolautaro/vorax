@@ -1,5 +1,6 @@
 mod cpu;
 mod gpu;
+mod network;
 mod ram;
 
 use crate::app::Message;
@@ -8,7 +9,7 @@ use crate::config::DisplayConfig;
 use crate::config::display::Language;
 use crate::i18n;
 use crate::icons;
-use crate::system::DetailData;
+use crate::system::{DetailData, SystemStats};
 use cosmic::iced::{Alignment, Border, Color, Length};
 use cosmic::widget::{Column, Row, Space, button, container, divider, icon, scrollable, text};
 use cosmic::{Element, font, theme};
@@ -32,6 +33,7 @@ pub fn view<'a>(
     module: DetailModule,
     display: &DisplayConfig,
     composure: &Composure,
+    stats: &SystemStats,
     detail_data: Option<&DetailData>,
 ) -> Element<'a, Message> {
     let lang = display.language;
@@ -76,6 +78,13 @@ pub fn view<'a>(
                 _ => None,
             };
             gpu::view(display, composure, d)
+        }
+        DetailModule::Network => {
+            let d = match detail_data {
+                Some(DetailData::Network(n)) => Some(n),
+                _ => None,
+            };
+            network::view(lang, composure, stats, d)
         }
         _ => {
             let summary_lines = composure_summary(module, lang, composure);

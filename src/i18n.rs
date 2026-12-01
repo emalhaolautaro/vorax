@@ -304,3 +304,31 @@ pub fn lbl_gpu_no_procs(lang: Language) -> &'static str {
         Language::En => "No active processes reported by the driver.",
     }
 }
+
+pub fn lbl_net_throughput(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Tráfico en vivo",
+        Language::En => "Live throughput",
+    }
+}
+
+pub fn lbl_net_sockets(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Sockets activos (proceso → IP:puerto)",
+        Language::En => "Active sockets (process → IP:port)",
+    }
+}
+
+pub fn lbl_net_no_ss(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Herramienta `ss` no encontrada en este sistema.",
+        Language::En => "`ss` utility not found on this system.",
+    }
+}
+
+pub fn lbl_net_no_sockets(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Sin conexiones activas en este momento.",
+        Language::En => "No active connections right now.",
+    }
+}

@@ -112,6 +112,9 @@ impl VoraxApplet {
             Some(DetailModule::Gpu) => {
                 Some(DetailData::Gpu(self.monitor.sample_gpu_detail(&self.composure)))
             }
+            Some(DetailModule::Network) => {
+                Some(DetailData::Network(self.monitor.sample_net_detail(&self.composure)))
+            }
             _ => None,
         };
     }

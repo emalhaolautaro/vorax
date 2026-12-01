@@ -93,12 +93,28 @@ pub struct GpuDetail {
     pub procs: Vec<GpuProc>,
 }
 
+/// Socket de red activo (conexión establecida o puerto escuchando).
+#[derive(Debug, Clone)]
+pub struct NetSocket {
+    pub proto: String,
+    pub state: String,
+    pub process: String,
+    pub endpoint: String,
+}
+
+/// Datos bajo demanda de la vista expandida de Network.
+#[derive(Debug, Clone, Default)]
+pub struct NetDetail {
+    pub sockets: Vec<NetSocket>,
+}
+
 /// Snapshot activo del módulo expandido (solo existe el que estás mirando ahora).
 #[derive(Debug, Clone)]
 pub enum DetailData {
     Cpu(CpuDetail),
     Ram(RamDetail),
     Gpu(GpuDetail),
+    Network(NetDetail),
 }
 
 /// Guarda las lecturas anteriores para calcular deltas (CPU %, Disk MB/s, Net MB/s) e historial.
@@ -214,6 +230,16 @@ impl SystemMonitor {
             GpuBackend::AmdDrm => read_amd_detail(),
             GpuBackend::IntelDrm => read_intel_detail(),
             GpuBackend::None => GpuDetail::default(),
+        }
+    }
+
+    /// Consulta bajo demanda de Network: sockets activos (`ss -tunapH`) ordenados de forma estable.
+    pub fn sample_net_detail(&self, composure: &Composure) -> NetDetail {
+        if !composure.has_ss {
+            return NetDetail::default();
+        }
+        NetDetail {
+            sockets: read_active_sockets(14),
         }
     }
 
@@ -930,4 +956,78 @@ fn read_intel_detail() -> GpuDetail {
         }
     }
     detail
+}
+
+fn read_active_sockets(limit: usize) -> Vec<NetSocket> {
+    let Ok(output) = Command::new("ss").args(["-tunapH"]).output() else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut sockets: Vec<NetSocket> = Vec::new();
+
+    for line in text.lines() {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        if cols.len() < 6 {
+            continue;
+        }
+        let proto = cols[0].to_uppercase();
+        let state = cols[1];
+        if !matches!(state, "ESTAB" | "LISTEN") {
+            continue;
+        }
+
+        let endpoint = if state == "LISTEN" {
+            cols[4].to_string()
+        } else {
+            cols[5].to_string()
+        };
+
+        let proc_raw = if cols.len() >= 7 {
+            cols[6..].join(" ")
+        } else {
+            String::new()
+        };
+        let process = parse_ss_process(&proc_raw).unwrap_or_else(|| "system".to_string());
+
+        // Evita duplicados idénticos (ej. varias conexiones del mismo proceso al mismo endpoint)
+        if !sockets
+            .iter()
+            .any(|s| s.process == process && s.endpoint == endpoint && s.state == state)
+        {
+            sockets.push(NetSocket {
+                proto,
+                state: state.to_string(),
+                process,
+                endpoint,
+            });
+        }
+    }
+
+    // Orden determinista ("lista quieta"): primero sockets con proceso de usuario, luego alfabético
+    sockets.sort_by(|a, b| {
+        let a_sys = a.process == "system";
+        let b_sys = b.process == "system";
+        a_sys
+            .cmp(&b_sys)
+            .then_with(|| a.process.cmp(&b.process))
+            .then_with(|| a.endpoint.cmp(&b.endpoint))
+    });
+    sockets.truncate(limit);
+    sockets
+}
+
+fn parse_ss_process(users_col: &str) -> Option<String> {
+    let start = users_col.find("((\"")? + 3;
+    let rest = &users_col[start..];
+    let end = rest.find('"')?;
+    let name = &rest[..end];
+    if name.is_empty() {
+        None
+    } else {
+        Some(name.to_string())
+    }
 }

@@ -103,7 +103,7 @@ pub fn popup<'a>(
     //    - Si hay un módulo abierto -> escotilla fija con scroll y `← Volver`
     //    - Si no -> grilla 3×2 de módulos clickeables
     let main_body: Element<'a, Message> = if let Some(module) = active_detail {
-        detail::view(module, &config.display, composure, detail_data)
+        detail::view(module, &config.display, composure, stats, detail_data)
     } else {
         telemetry_grid(config, stats)
     };

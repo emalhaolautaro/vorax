@@ -11,9 +11,13 @@ pub struct Sparkline {
 
 impl Sparkline {
     pub fn view<'a>(points: Vec<f32>, use_accent: bool) -> Element<'a, Message> {
+        Self::view_height(points, use_accent, 22.0)
+    }
+
+    pub fn view_height<'a>(points: Vec<f32>, use_accent: bool, height: f32) -> Element<'a, Message> {
         Canvas::new(Self { points, use_accent })
             .width(Length::Fill)
-            .height(Length::Fixed(22.0))
+            .height(Length::Fixed(height))
             .into()
     }
 }
