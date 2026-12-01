@@ -104,7 +104,7 @@ src/
 ├── app.rs             # Elm application state, messages & on-demand detail lifecycle
 ├── composure.rs       # One-time hardware & tool capability detector
 ├── config/            # Persistent TOML config (thresholds, polling, metrics, display)
-├── system.rs          # Direct /proc, /sys, GPU, sockets, disks & battery readers
+├── system/            # Direct /proc, /sys & hardware readers (cpu, memory, gpu, network, disk, battery)
 ├── mood.rs            # Reactive mood evaluation
 ├── sprites.rs         # Embedded PNG sprite set & pixel-art renderer
 ├── icons.rs           # Symbolic SVG card icons

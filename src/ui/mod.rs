@@ -34,24 +34,26 @@ pub fn panel_button<'a>(core: &'a Core, sprites: &'a SpriteSet, mood: Mood) -> E
     core.applet.autosize_window(btn).into()
 }
 
+/// Contexto prestado con todo el estado necesario para renderizar el popup.
+pub struct PopupCtx<'a> {
+    pub core: &'a Core,
+    pub sprites: &'a SpriteSet,
+    pub config: &'a VoraxConfig,
+    pub composure: &'a Composure,
+    pub stats: &'a SystemStats,
+    pub mood: Mood,
+    pub reason: String,
+    pub manual_mood: Option<Mood>,
+    pub show_settings: bool,
+    pub settings_tab: SettingsTab,
+    pub active_detail: Option<DetailModule>,
+    pub detail_data: Option<&'a DetailData>,
+}
+
 /// Ventana popup principal: header, personaje + burbuja, grilla 3×2 (o vista detalle fija) y drawer ⚙.
-#[allow(clippy::too_many_arguments)]
-pub fn popup<'a>(
-    core: &'a Core,
-    sprites: &'a SpriteSet,
-    config: &VoraxConfig,
-    composure: &Composure,
-    stats: &SystemStats,
-    mood: Mood,
-    reason: String,
-    manual_mood: Option<Mood>,
-    show_settings: bool,
-    settings_tab: SettingsTab,
-    active_detail: Option<DetailModule>,
-    detail_data: Option<&DetailData>,
-) -> Element<'a, Message> {
+pub fn popup<'a>(ctx: PopupCtx<'a>) -> Element<'a, Message> {
     // 1. Header: mini sprite + "VØRAX" + ⚙ + ✕
-    let mini_icon = sprites.view(Mood::Idle, 20.0);
+    let mini_icon = ctx.sprites.view(Mood::Idle, 20.0);
 
     let settings_btn = button::icon(icon::from_name("emblem-system-symbolic"))
         .extra_small()
@@ -71,9 +73,9 @@ pub fn popup<'a>(
         .push(close_btn);
 
     // 2. Hero: personaje + burbuja de diálogo
-    let hero_sprite = sprites.view(mood, 62.0);
+    let hero_sprite = ctx.sprites.view(ctx.mood, 62.0);
 
-    let speech_bubble = container(text::body(reason))
+    let speech_bubble = container(text::body(ctx.reason))
         .padding([8, 14])
         .width(Length::Fill)
         .class(theme::Container::custom(|t| {
@@ -102,10 +104,16 @@ pub fn popup<'a>(
     // 3. Cuerpo central (altura fija `PANEL_BODY_HEIGHT`):
     //    - Si hay un módulo abierto -> escotilla fija con scroll y `← Volver`
     //    - Si no -> grilla 3×2 de módulos clickeables
-    let main_body: Element<'a, Message> = if let Some(module) = active_detail {
-        detail::view(module, &config.display, composure, stats, detail_data)
+    let main_body: Element<'a, Message> = if let Some(module) = ctx.active_detail {
+        detail::view(
+            module,
+            &ctx.config.display,
+            ctx.composure,
+            ctx.stats,
+            ctx.detail_data,
+        )
     } else {
-        telemetry_grid(config, stats)
+        telemetry_grid(ctx.config, ctx.stats)
     };
 
     let mut content = Column::new()
@@ -117,8 +125,13 @@ pub fn popup<'a>(
         .push(hero)
         .push(main_body);
 
-    if show_settings {
-        content = content.push(settings_drawer(config, settings_tab, stats, manual_mood));
+    if ctx.show_settings {
+        content = content.push(settings_drawer(
+            ctx.config,
+            ctx.settings_tab,
+            ctx.stats,
+            ctx.manual_mood,
+        ));
     }
 
     // Fondo siempre sólido respetando el tema actual de COSMIC (claro/oscuro)
@@ -136,7 +149,8 @@ pub fn popup<'a>(
         }
     }));
 
-    core.applet
+    ctx.core
+        .applet
         .popup_container(solid_content)
         .limits(
             Limits::NONE

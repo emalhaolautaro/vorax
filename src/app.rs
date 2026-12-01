@@ -324,20 +324,20 @@ impl Application for VoraxApplet {
     }
 
     fn view_window(&self, _id: window::Id) -> Element<'_, Self::Message> {
-        ui::popup(
-            &self.core,
-            &self.sprites,
-            &self.config,
-            &self.composure,
-            &self.stats,
-            self.active_mood(),
-            self.active_reason(),
-            self.manual_mood,
-            self.show_settings,
-            self.settings_tab,
-            self.active_detail,
-            self.detail_data.as_ref(),
-        )
+        ui::popup(ui::PopupCtx {
+            core: &self.core,
+            sprites: &self.sprites,
+            config: &self.config,
+            composure: &self.composure,
+            stats: &self.stats,
+            mood: self.active_mood(),
+            reason: self.active_reason(),
+            manual_mood: self.manual_mood,
+            show_settings: self.show_settings,
+            settings_tab: self.settings_tab,
+            active_detail: self.active_detail,
+            detail_data: self.detail_data.as_ref(),
+        })
     }
 
     fn style(&self) -> Option<cosmic::iced::theme::Style> {
