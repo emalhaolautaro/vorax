@@ -6,6 +6,7 @@ use crate::mood::{Mood, evaluate_mood};
 use crate::sprites::SpriteSet;
 use crate::system::{SystemMonitor, SystemStats};
 use crate::ui;
+use crate::ui::detail::DetailModule;
 use crate::ui::settings::SettingsTab;
 use cosmic::app::{Core, Task};
 use cosmic::iced::platform_specific::shell::wayland::commands::popup::{destroy_popup, get_popup};
@@ -16,13 +17,10 @@ use std::time::Duration;
 #[derive(Debug, Clone, Copy)]
 pub enum MetricId {
     Cpu,
+    Ram,
     Gpu,
     Network,
-    Ram,
-    Vram,
-    Swap,
     Disk,
-    Storage,
     Battery,
 }
 
@@ -56,6 +54,8 @@ pub enum Message {
     PopupClosed(window::Id),
     ToggleSettings,
     SelectSettingsTab(SettingsTab),
+    OpenDetail(DetailModule),
+    CloseDetail,
     Tick,
     SetManualMood(Option<Mood>),
     Config(ConfigMsg),
@@ -65,11 +65,11 @@ pub enum Message {
 pub struct VoraxApplet {
     core: Core,
     config: VoraxConfig,
-    #[allow(dead_code)]
     composure: Composure,
     popup: Option<window::Id>,
     show_settings: bool,
     settings_tab: SettingsTab,
+    active_detail: Option<DetailModule>,
     sprites: SpriteSet,
     monitor: SystemMonitor,
     stats: SystemStats,
@@ -110,13 +110,10 @@ impl VoraxApplet {
                 let m = &mut self.config.metrics;
                 match id {
                     MetricId::Cpu => m.cpu = !m.cpu,
+                    MetricId::Ram => m.ram = !m.ram,
                     MetricId::Gpu => m.gpu = !m.gpu,
                     MetricId::Network => m.network = !m.network,
-                    MetricId::Ram => m.ram = !m.ram,
-                    MetricId::Vram => m.vram = !m.vram,
-                    MetricId::Swap => m.swap = !m.swap,
                     MetricId::Disk => m.disk = !m.disk,
-                    MetricId::Storage => m.storage = !m.storage,
                     MetricId::Battery => m.battery = !m.battery,
                 }
             }
@@ -184,6 +181,7 @@ impl Application for VoraxApplet {
             popup: None,
             show_settings: false,
             settings_tab: SettingsTab::default(),
+            active_detail: None,
             sprites: SpriteSet::load(),
             monitor,
             stats,
@@ -212,6 +210,7 @@ impl Application for VoraxApplet {
             Message::TogglePopup => {
                 if let Some(id) = self.popup.take() {
                     self.show_settings = false;
+                    self.active_detail = None;
                     return destroy_popup(id);
                 }
 
@@ -236,6 +235,7 @@ impl Application for VoraxApplet {
             }
             Message::ClosePopup => {
                 self.show_settings = false;
+                self.active_detail = None;
                 if let Some(id) = self.popup.take() {
                     return destroy_popup(id);
                 }
@@ -245,6 +245,7 @@ impl Application for VoraxApplet {
                 if self.popup.as_ref() == Some(&id) {
                     self.popup = None;
                     self.show_settings = false;
+                    self.active_detail = None;
                 }
                 Task::none()
             }
@@ -254,6 +255,14 @@ impl Application for VoraxApplet {
             }
             Message::SelectSettingsTab(tab) => {
                 self.settings_tab = tab;
+                Task::none()
+            }
+            Message::OpenDetail(module) => {
+                self.active_detail = Some(module);
+                Task::none()
+            }
+            Message::CloseDetail => {
+                self.active_detail = None;
                 Task::none()
             }
             Message::Tick => {
@@ -280,12 +289,14 @@ impl Application for VoraxApplet {
             &self.core,
             &self.sprites,
             &self.config,
+            &self.composure,
             &self.stats,
             self.active_mood(),
             self.active_reason(),
             self.manual_mood,
             self.show_settings,
             self.settings_tab,
+            self.active_detail,
         )
     }
 

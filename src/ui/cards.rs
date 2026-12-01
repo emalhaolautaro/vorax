@@ -1,22 +1,43 @@
 use crate::app::Message;
+use crate::ui::detail::DetailModule;
 use crate::ui::sparkline::Sparkline;
 use cosmic::iced::{Alignment, Border, Color, Length};
-use cosmic::widget::{Column, Row, Space, container, icon, text};
+use cosmic::widget::{Column, Row, Space, button, container, icon, text};
 use cosmic::{Element, Theme, theme};
 
-pub fn card_style(t: &Theme) -> cosmic::iced::widget::container::Style {
+pub const CARD_HEIGHT: f32 = 86.0;
+
+pub fn card_button_style(t: &Theme, highlighted: bool) -> cosmic::widget::button::Style {
     let c = t.cosmic();
-    let bg: Color = c.primary_container_color().into();
+    let mut bg: Color = c.primary_container_color().into();
     let mut border_col: Color = c.on_bg_color().into();
-    border_col.a = 0.14;
-    cosmic::iced::widget::container::Style {
+
+    if highlighted {
+        let accent: Color = c.accent_color().into();
+        border_col = accent;
+        border_col.a = 0.65;
+        bg.a = (bg.a + 0.08).min(1.0);
+    } else {
+        border_col.a = 0.14;
+    }
+
+    cosmic::widget::button::Style {
         background: Some(bg.into()),
-        border: Border {
-            color: border_col,
-            width: 1.0,
-            radius: 12.0.into(),
-        },
+        border_radius: 12.0.into(),
+        border_width: 1.0,
+        border_color: border_col,
+        text_color: Some(c.on_bg_color().into()),
+        icon_color: Some(c.on_bg_color().into()),
         ..Default::default()
+    }
+}
+
+fn card_button_class() -> theme::Button {
+    theme::Button::Custom {
+        active: Box::new(|_, t| card_button_style(t, false)),
+        disabled: Box::new(|t| card_button_style(t, false)),
+        hovered: Box::new(|_, t| card_button_style(t, true)),
+        pressed: Box::new(|_, t| card_button_style(t, true)),
     }
 }
 
@@ -67,6 +88,7 @@ pub fn accent_bar<'a>(fraction: f32) -> Element<'a, Message> {
 }
 
 pub fn bar_card<'a>(
+    module: DetailModule,
     ic: icon::Handle,
     title: &'static str,
     primary_value: String,
@@ -96,7 +118,8 @@ pub fn bar_card<'a>(
         .push(text_col);
 
     let mut body = Column::new()
-        .spacing(6)
+        .spacing(5)
+        .width(Length::Fill)
         .push(top_row)
         .push(accent_bar(fraction));
 
@@ -104,19 +127,22 @@ pub fn bar_card<'a>(
         body = body.push(text::caption(sub));
     }
 
-    container(body)
+    button::custom(body)
         .padding([8, 10])
         .width(Length::FillPortion(1))
-        .height(Length::Fixed(72.0))
-        .class(theme::Container::custom(card_style))
+        .height(Length::Fixed(CARD_HEIGHT))
+        .class(card_button_class())
+        .on_press(Message::OpenDetail(module))
         .into()
 }
 
 pub fn spark_card<'a>(
+    module: DetailModule,
     ic: icon::Handle,
     title: &'static str,
     left_rate: String,
     right_rate: String,
+    subtitle: Option<String>,
     points: Vec<f32>,
     use_accent: bool,
 ) -> Element<'a, Message> {
@@ -126,10 +152,19 @@ pub fn spark_card<'a>(
         .push(Space::new().width(Length::Fill))
         .push(text::caption(right_rate));
 
+    let mut title_row = Row::new()
+        .width(Length::Fill)
+        .push(text::caption(title));
+    if let Some(sub) = subtitle {
+        title_row = title_row
+            .push(Space::new().width(Length::Fill))
+            .push(text::caption(sub));
+    }
+
     let text_col = Column::new()
         .spacing(2)
         .width(Length::Fill)
-        .push(text::caption(title))
+        .push(title_row)
         .push(rates_row);
 
     let top_row = Row::new()
@@ -140,13 +175,15 @@ pub fn spark_card<'a>(
 
     let body = Column::new()
         .spacing(4)
+        .width(Length::Fill)
         .push(top_row)
         .push(Sparkline::view(points, use_accent));
 
-    container(body)
+    button::custom(body)
         .padding([8, 10])
         .width(Length::FillPortion(1))
-        .height(Length::Fixed(72.0))
-        .class(theme::Container::custom(card_style))
+        .height(Length::Fixed(CARD_HEIGHT))
+        .class(card_button_class())
+        .on_press(Message::OpenDetail(module))
         .into()
 }

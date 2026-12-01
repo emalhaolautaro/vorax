@@ -1,8 +1,10 @@
 pub mod cards;
+pub mod detail;
 pub mod settings;
 pub mod sparkline;
 
 use crate::app::Message;
+use crate::composure::Composure;
 use crate::config::VoraxConfig;
 use crate::icons;
 use crate::mood::Mood;
@@ -13,6 +15,7 @@ use cosmic::app::Core;
 use cosmic::iced::{Alignment, Border, Color, Length, Limits};
 use cosmic::widget::{Column, Row, Space, button, container, divider, icon, text};
 use cosmic::{Element, theme};
+use detail::{DetailModule, PANEL_BODY_HEIGHT};
 use settings::{SettingsTab, settings_drawer};
 
 /// Botón con tu sprite que vive directamente en el panel de COSMIC.
@@ -31,18 +34,20 @@ pub fn panel_button<'a>(core: &'a Core, sprites: &'a SpriteSet, mood: Mood) -> E
     core.applet.autosize_window(btn).into()
 }
 
-/// Ventana popup principal: header, personaje + burbuja, grilla de telemetría y drawer ⚙.
+/// Ventana popup principal: header, personaje + burbuja, grilla 3×2 (o vista detalle fija) y drawer ⚙.
 #[allow(clippy::too_many_arguments)]
 pub fn popup<'a>(
     core: &'a Core,
     sprites: &'a SpriteSet,
     config: &VoraxConfig,
+    composure: &Composure,
     stats: &SystemStats,
     mood: Mood,
     reason: String,
     manual_mood: Option<Mood>,
     show_settings: bool,
     settings_tab: SettingsTab,
+    active_detail: Option<DetailModule>,
 ) -> Element<'a, Message> {
     // 1. Header: mini sprite + "VØRAX" + ⚙ + ✕
     let mini_icon = sprites.view(Mood::Idle, 20.0);
@@ -64,7 +69,7 @@ pub fn popup<'a>(
         .push(settings_btn)
         .push(close_btn);
 
-    // 2. Hero: personaje + burbuja de diálogo (compacto para priorizar proporción horizontal)
+    // 2. Hero: personaje + burbuja de diálogo
     let hero_sprite = sprites.view(mood, 62.0);
 
     let speech_bubble = container(text::body(reason))
@@ -93,175 +98,14 @@ pub fn popup<'a>(
         .push(hero_sprite)
         .push(speech_bubble);
 
-    // 3. Grilla dinámica de hasta 3 columnas (solo dibuja las métricas activas en `config.metrics`)
-    let temp_unit = config.display.temp_unit;
-    let m = &config.metrics;
-    let mut visible_cards: Vec<Element<'a, Message>> = Vec::with_capacity(9);
-
-    if m.cpu {
-        let cpu_temp = stats
-            .temp_celsius
-            .map(|t| temp_unit.format(t))
-            .unwrap_or_default();
-        visible_cards.push(bar_card(
-            icons::cpu(),
-            "CPU",
-            format!("{:.0}%", stats.cpu_percent),
-            cpu_temp,
-            None,
-            stats.cpu_percent / 100.0,
-        ));
-    }
-
-    if m.gpu {
-        let (gpu_val, gpu_right, gpu_frac) = match stats.gpu_percent {
-            Some(pct) => (
-                format!("{pct:.0}%"),
-                stats
-                    .gpu_temp_c
-                    .map(|t| temp_unit.format(t))
-                    .unwrap_or_default(),
-                pct / 100.0,
-            ),
-            None => ("—".to_string(), String::new(), 0.0),
-        };
-        visible_cards.push(bar_card(
-            icons::gpu(),
-            "GPU",
-            gpu_val,
-            gpu_right,
-            None,
-            gpu_frac,
-        ));
-    }
-
-    if m.network {
-        visible_cards.push(spark_card(
-            icons::net(),
-            "NETWORK",
-            format!("↓ {}", format_rate(stats.net_rx_mbs)),
-            format!("↑ {}", format_rate(stats.net_tx_mbs)),
-            stats.net_history.clone(),
-            false,
-        ));
-    }
-
-    if m.ram {
-        visible_cards.push(bar_card(
-            icons::ram(),
-            "RAM",
-            format!("{:.1}/{:.0} GB", stats.ram_used_gb, stats.ram_total_gb),
-            String::new(),
-            None,
-            stats.ram_percent / 100.0,
-        ));
-    }
-
-    if m.vram {
-        let (vram_val, vram_frac) = match (stats.vram_used_gb, stats.vram_total_gb) {
-            (Some(used), Some(total)) if total > 0.0 => {
-                (format!("{used:.1}/{total:.0} GB"), used / total)
-            }
-            _ => ("—".to_string(), 0.0),
-        };
-        visible_cards.push(bar_card(
-            icons::vram(),
-            "VRAM",
-            vram_val,
-            String::new(),
-            None,
-            vram_frac,
-        ));
-    }
-
-    if m.swap {
-        let (swap_val, swap_frac) = if stats.swap_total_gb > 0.05 {
-            (
-                format!("{:.1}/{:.0} GB", stats.swap_used_gb, stats.swap_total_gb),
-                stats.swap_used_gb / stats.swap_total_gb,
-            )
-        } else {
-            ("Off".to_string(), 0.0)
-        };
-        visible_cards.push(bar_card(
-            icons::swap(),
-            "SWAP",
-            swap_val,
-            String::new(),
-            None,
-            swap_frac,
-        ));
-    }
-
-    if m.disk {
-        visible_cards.push(spark_card(
-            icons::disk(),
-            "DISK",
-            format!("R {}", format_rate(stats.disk_read_mbs)),
-            format!("W {}", format_rate(stats.disk_write_mbs)),
-            stats.disk_history.clone(),
-            true,
-        ));
-    }
-
-    if m.storage {
-        let (storage_val, storage_frac) = if stats.storage_total_gb > 0.1 {
-            (
-                format!(
-                    "{:.0}/{:.0} GB",
-                    stats.storage_used_gb, stats.storage_total_gb
-                ),
-                stats.storage_percent / 100.0,
-            )
-        } else {
-            ("—".to_string(), 0.0)
-        };
-        visible_cards.push(bar_card(
-            icons::storage(),
-            "STORAGE (/home)",
-            storage_val,
-            String::new(),
-            None,
-            storage_frac,
-        ));
-    }
-
-    if m.battery {
-        let (bat_val, bat_right, bat_frac) = match stats.battery_percent {
-            Some(pct) => {
-                let right = match stats.battery_watts {
-                    Some(w) if w >= 0.2 => format!("{w:.1}W"),
-                    _ if stats.battery_charging => "AC".to_string(),
-                    _ => String::new(),
-                };
-                (format!("{pct}%"), right, pct as f32 / 100.0)
-            }
-            None => ("AC".to_string(), String::new(), 1.0),
-        };
-        visible_cards.push(bar_card(
-            icons::battery(),
-            "BATTERY",
-            bat_val,
-            bat_right,
-            None,
-            bat_frac,
-        ));
-    }
-
-    // Agrupa las tarjetas visibles en filas de a 3 (rellenando huecos con Space para alinear)
-    let mut grid = Column::new().spacing(8).width(Length::Fill);
-    let mut iter = visible_cards.into_iter();
-    while let Some(c1) = iter.next() {
-        let mut r = Row::new().spacing(8).width(Length::Fill).push(c1);
-        for _ in 0..2 {
-            if let Some(cx) = iter.next() {
-                r = r.push(cx);
-            } else {
-                r = r.push(Space::new().width(Length::FillPortion(1)));
-            }
-        }
-        grid = grid.push(r);
-    }
+    // 3. Cuerpo central (altura fija `PANEL_BODY_HEIGHT`):
+    //    - Si hay un módulo abierto -> escotilla fija con scroll y `← Volver`
+    //    - Si no -> grilla 3×2 de módulos clickeables
+    let main_body: Element<'a, Message> = if let Some(module) = active_detail {
+        detail::view(module, config.display.language, composure)
+    } else {
+        telemetry_grid(config, stats)
+    };
 
     let mut content = Column::new()
         .spacing(8)
@@ -270,7 +114,7 @@ pub fn popup<'a>(
         .push(header)
         .push(divider::horizontal::default())
         .push(hero)
-        .push(grid);
+        .push(main_body);
 
     if show_settings {
         content = content.push(settings_drawer(config, settings_tab, stats, manual_mood));
@@ -300,5 +144,158 @@ pub fn popup<'a>(
                 .min_height(200.0)
                 .max_height(800.0),
         )
+        .into()
+}
+
+fn telemetry_grid<'a>(config: &VoraxConfig, stats: &SystemStats) -> Element<'a, Message> {
+    let temp_unit = config.display.temp_unit;
+    let m = &config.metrics;
+    let mut visible_cards: Vec<Element<'a, Message>> = Vec::with_capacity(6);
+
+    // 1. CPU (% + temp)
+    if m.cpu {
+        let cpu_temp = stats
+            .temp_celsius
+            .map(|t| temp_unit.format(t))
+            .unwrap_or_default();
+        visible_cards.push(bar_card(
+            DetailModule::Cpu,
+            icons::cpu(),
+            "CPU",
+            format!("{:.0}%", stats.cpu_percent),
+            cpu_temp,
+            None,
+            stats.cpu_percent / 100.0,
+        ));
+    }
+
+    // 2. RAM / Swap
+    if m.ram {
+        let swap_sub = if stats.swap_total_gb > 0.05 {
+            Some(format!(
+                "Swap {:.1}/{:.0} GB",
+                stats.swap_used_gb, stats.swap_total_gb
+            ))
+        } else {
+            None
+        };
+        visible_cards.push(bar_card(
+            DetailModule::Ram,
+            icons::ram(),
+            "RAM / SWAP",
+            format!("{:.1}/{:.0} GB", stats.ram_used_gb, stats.ram_total_gb),
+            String::new(),
+            swap_sub,
+            stats.ram_percent / 100.0,
+        ));
+    }
+
+    // 3. GPU / VRAM
+    if m.gpu {
+        let (gpu_val, gpu_right, gpu_frac) = match stats.gpu_percent {
+            Some(pct) => (
+                format!("{pct:.0}%"),
+                stats
+                    .gpu_temp_c
+                    .map(|t| temp_unit.format(t))
+                    .unwrap_or_default(),
+                pct / 100.0,
+            ),
+            None => ("—".to_string(), String::new(), 0.0),
+        };
+        let vram_sub = match (stats.vram_used_gb, stats.vram_total_gb) {
+            (Some(used), Some(total)) if total > 0.0 => {
+                Some(format!("VRAM {used:.1}/{total:.0} GB"))
+            }
+            _ => None,
+        };
+        visible_cards.push(bar_card(
+            DetailModule::Gpu,
+            icons::gpu(),
+            "GPU / VRAM",
+            gpu_val,
+            gpu_right,
+            vram_sub,
+            gpu_frac,
+        ));
+    }
+
+    // 4. Network (↓ / ↑ + sparkline)
+    if m.network {
+        visible_cards.push(spark_card(
+            DetailModule::Network,
+            icons::net(),
+            "NETWORK",
+            format!("↓ {}", format_rate(stats.net_rx_mbs)),
+            format!("↑ {}", format_rate(stats.net_tx_mbs)),
+            None,
+            stats.net_history.clone(),
+            false,
+        ));
+    }
+
+    // 5. Disk / Storage (R/W + /home + sparkline)
+    if m.disk {
+        let home_sub = if stats.storage_total_gb > 0.1 {
+            Some(format!(
+                "/home {:.0}/{:.0}G",
+                stats.storage_used_gb, stats.storage_total_gb
+            ))
+        } else {
+            None
+        };
+        visible_cards.push(spark_card(
+            DetailModule::Disk,
+            icons::disk(),
+            "DISK",
+            format!("R {}", format_rate(stats.disk_read_mbs)),
+            format!("W {}", format_rate(stats.disk_write_mbs)),
+            home_sub,
+            stats.disk_history.clone(),
+            true,
+        ));
+    }
+
+    // 6. Battery (% + AC / Watts)
+    if m.battery {
+        let (bat_val, bat_right, bat_frac) = match stats.battery_percent {
+            Some(pct) => {
+                let right = match stats.battery_watts {
+                    Some(w) if w >= 0.2 => format!("{w:.1}W"),
+                    _ if stats.battery_charging => "AC".to_string(),
+                    _ => String::new(),
+                };
+                (format!("{pct}%"), right, pct as f32 / 100.0)
+            }
+            None => ("AC".to_string(), String::new(), 1.0),
+        };
+        visible_cards.push(bar_card(
+            DetailModule::Battery,
+            icons::battery(),
+            "BATTERY",
+            bat_val,
+            bat_right,
+            None,
+            bat_frac,
+        ));
+    }
+
+    let mut grid = Column::new().spacing(8).width(Length::Fill);
+    let mut iter = visible_cards.into_iter();
+    while let Some(c1) = iter.next() {
+        let mut r = Row::new().spacing(8).width(Length::Fill).push(c1);
+        for _ in 0..2 {
+            if let Some(cx) = iter.next() {
+                r = r.push(cx);
+            } else {
+                r = r.push(Space::new().width(Length::FillPortion(1)));
+            }
+        }
+        grid = grid.push(r);
+    }
+
+    container(grid)
+        .width(Length::Fill)
+        .height(Length::Fixed(PANEL_BODY_HEIGHT))
         .into()
 }

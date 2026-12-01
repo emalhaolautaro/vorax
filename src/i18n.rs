@@ -227,3 +227,10 @@ pub fn lbl_thr_uptime(lang: Language) -> &'static str {
         Language::En => "Tired uptime:",
     }
 }
+
+pub fn lbl_back(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "← Volver",
+        Language::En => "← Back",
+    }
+}

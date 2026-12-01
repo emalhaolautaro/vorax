@@ -100,7 +100,7 @@ impl SystemMonitor {
             };
 
         let (storage_used_gb, storage_total_gb, storage_percent) =
-            if popup_open && metrics.storage {
+            if popup_open && metrics.disk {
                 read_storage_home()
             } else {
                 (0.0, 0.0, 0.0)

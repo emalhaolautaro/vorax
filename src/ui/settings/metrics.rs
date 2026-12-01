@@ -13,29 +13,25 @@ pub fn view<'a>(config: &VoraxConfig) -> Element<'a, Message> {
         .spacing(8)
         .width(Length::Fill)
         .push(toggle_btn("CPU", m.cpu, MetricId::Cpu))
-        .push(toggle_btn("GPU", m.gpu, MetricId::Gpu))
-        .push(toggle_btn("NETWORK", m.network, MetricId::Network));
+        .push(toggle_btn("RAM / SWAP", m.ram, MetricId::Ram))
+        .push(toggle_btn("GPU / VRAM", m.gpu, MetricId::Gpu));
 
     let row2 = Row::new()
         .spacing(8)
         .width(Length::Fill)
-        .push(toggle_btn("RAM", m.ram, MetricId::Ram))
-        .push(toggle_btn("VRAM", m.vram, MetricId::Vram))
-        .push(toggle_btn("SWAP", m.swap, MetricId::Swap));
-
-    let row3 = Row::new()
-        .spacing(8)
-        .width(Length::Fill)
-        .push(toggle_btn("DISK", m.disk, MetricId::Disk))
-        .push(toggle_btn("STORAGE", m.storage, MetricId::Storage))
+        .push(toggle_btn("NETWORK", m.network, MetricId::Network))
+        .push(toggle_btn("DISK / STORAGE", m.disk, MetricId::Disk))
         .push(toggle_btn("BATTERY", m.battery, MetricId::Battery));
 
     Column::new()
-        .spacing(8)
-        .push(text::body(i18n::lbl_metrics_hint(lang)).size(14).font(font::bold()))
+        .spacing(10)
+        .push(
+            text::body(i18n::lbl_metrics_hint(lang))
+                .size(14)
+                .font(font::bold()),
+        )
         .push(row1)
         .push(row2)
-        .push(row3)
         .into()
 }
 

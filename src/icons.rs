@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use cosmic::widget::icon;
 
 // Íconos SVG simbólicos minimalistas (se tiñen automáticamente con el tema de COSMIC).
