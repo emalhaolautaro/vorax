@@ -109,6 +109,9 @@ impl VoraxApplet {
         self.detail_data = match self.active_detail {
             Some(DetailModule::Cpu) => Some(DetailData::Cpu(self.monitor.sample_cpu_detail())),
             Some(DetailModule::Ram) => Some(DetailData::Ram(self.monitor.sample_ram_detail())),
+            Some(DetailModule::Gpu) => {
+                Some(DetailData::Gpu(self.monitor.sample_gpu_detail(&self.composure)))
+            }
             _ => None,
         };
     }

@@ -1,8 +1,10 @@
 mod cpu;
+mod gpu;
 mod ram;
 
 use crate::app::Message;
 use crate::composure::{Composure, GpuBackend, PowerProfileBackend};
+use crate::config::DisplayConfig;
 use crate::config::display::Language;
 use crate::i18n;
 use crate::icons;
@@ -28,10 +30,11 @@ pub const PANEL_BODY_HEIGHT: f32 = 180.0;
 
 pub fn view<'a>(
     module: DetailModule,
-    lang: Language,
+    display: &DisplayConfig,
     composure: &Composure,
     detail_data: Option<&DetailData>,
 ) -> Element<'a, Message> {
+    let lang = display.language;
     let (ic, title) = match module {
         DetailModule::Cpu => (icons::cpu(), "CPU"),
         DetailModule::Ram => (icons::ram(), "RAM / SWAP"),
@@ -66,6 +69,13 @@ pub fn view<'a>(
                 _ => None,
             };
             ram::view(lang, composure, d)
+        }
+        DetailModule::Gpu => {
+            let d = match detail_data {
+                Some(DetailData::Gpu(g)) => Some(g),
+                _ => None,
+            };
+            gpu::view(display, composure, d)
         }
         _ => {
             let summary_lines = composure_summary(module, lang, composure);

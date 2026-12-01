@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 pub enum GpuBackend {
     Nvidia,
     AmdDrm,
+    IntelDrm,
     None,
 }
 
@@ -35,7 +36,7 @@ pub struct Composure {
 }
 
 impl Composure {
-    /// Sondea el sistema una sola vez al inicio (rápido, sin lanzar procesos pesados).
+    /// Sondea el sistema una sola vez al inicio.
     pub fn detect() -> Self {
         let cpu_threads = count_cpu_threads();
         let has_cpu_temp = has_any_temp_sensor();
@@ -141,14 +142,25 @@ fn detect_gpu_backend() -> GpuBackend {
     if command_exists("nvidia-smi") {
         return GpuBackend::Nvidia;
     }
+    let mut found_intel = false;
     if let Ok(entries) = fs::read_dir("/sys/class/drm") {
         for entry in entries.flatten() {
-            if entry.path().join("device/gpu_busy_percent").exists() {
+            let dev = entry.path().join("device");
+            if dev.join("gpu_busy_percent").exists() {
                 return GpuBackend::AmdDrm;
+            }
+            if let Ok(vendor) = fs::read_to_string(dev.join("vendor"))
+                && vendor.trim().eq_ignore_ascii_case("0x8086")
+            {
+                found_intel = true;
             }
         }
     }
-    GpuBackend::None
+    if found_intel {
+        GpuBackend::IntelDrm
+    } else {
+        GpuBackend::None
+    }
 }
 
 fn detect_nvme_hwmon() -> bool {

@@ -276,3 +276,31 @@ pub fn lbl_top_ram_procs(lang: Language) -> &'static str {
         Language::En => "Top 5 processes (RSS)",
     }
 }
+
+pub fn lbl_gpu_none(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "No se detectó GPU compatible en este equipo.",
+        Language::En => "No supported GPU detected on this machine.",
+    }
+}
+
+pub fn lbl_gpu_clocks(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Frecuencias",
+        Language::En => "Clocks",
+    }
+}
+
+pub fn lbl_gpu_procs(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Procesos usando GPU",
+        Language::En => "GPU processes",
+    }
+}
+
+pub fn lbl_gpu_no_procs(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Ningún proceso activo reportado por el driver.",
+        Language::En => "No active processes reported by the driver.",
+    }
+}
