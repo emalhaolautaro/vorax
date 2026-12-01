@@ -332,3 +332,10 @@ pub fn lbl_net_no_sockets(lang: Language) -> &'static str {
         Language::En => "No active connections right now.",
     }
 }
+
+pub fn lbl_physical_disks(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Discos físicos y particiones",
+        Language::En => "Physical disks & partitions",
+    }
+}

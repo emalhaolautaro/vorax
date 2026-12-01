@@ -115,6 +115,9 @@ impl VoraxApplet {
             Some(DetailModule::Network) => {
                 Some(DetailData::Network(self.monitor.sample_net_detail(&self.composure)))
             }
+            Some(DetailModule::Disk) => {
+                Some(DetailData::Disk(self.monitor.sample_disk_detail(&self.composure)))
+            }
             _ => None,
         };
     }

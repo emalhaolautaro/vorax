@@ -108,6 +108,30 @@ pub struct NetDetail {
     pub sockets: Vec<NetSocket>,
 }
 
+/// Partición dentro de un disco físico (montada o `[UNMOUNTED]`).
+#[derive(Debug, Clone)]
+pub struct DiskPartition {
+    pub name: String,
+    pub size_gb: f32,
+    pub mountpoint: Option<String>,
+}
+
+/// Disco físico real (`/sys/block` + `lsblk`) con su temperatura NVMe si existe.
+#[derive(Debug, Clone)]
+pub struct PhysicalDisk {
+    pub name: String,
+    pub model: String,
+    pub size_gb: f32,
+    pub temp_c: Option<f32>,
+    pub partitions: Vec<DiskPartition>,
+}
+
+/// Datos bajo demanda de la vista expandida de Disk / Storage.
+#[derive(Debug, Clone, Default)]
+pub struct DiskDetail {
+    pub disks: Vec<PhysicalDisk>,
+}
+
 /// Snapshot activo del módulo expandido (solo existe el que estás mirando ahora).
 #[derive(Debug, Clone)]
 pub enum DetailData {
@@ -115,6 +139,7 @@ pub enum DetailData {
     Ram(RamDetail),
     Gpu(GpuDetail),
     Network(NetDetail),
+    Disk(DiskDetail),
 }
 
 /// Guarda las lecturas anteriores para calcular deltas (CPU %, Disk MB/s, Net MB/s) e historial.
@@ -240,6 +265,13 @@ impl SystemMonitor {
         }
         NetDetail {
             sockets: read_active_sockets(14),
+        }
+    }
+
+    /// Consulta bajo demanda de Disk / Storage: discos físicos (montados y `[UNMOUNTED]`) + temp NVMe.
+    pub fn sample_disk_detail(&self, composure: &Composure) -> DiskDetail {
+        DiskDetail {
+            disks: read_physical_disks(composure.has_lsblk),
         }
     }
 
@@ -1030,4 +1062,112 @@ fn parse_ss_process(users_col: &str) -> Option<String> {
     } else {
         Some(name.to_string())
     }
+}
+
+fn read_physical_disks(has_lsblk: bool) -> Vec<PhysicalDisk> {
+    if has_lsblk
+        && let Ok(output) = Command::new("lsblk")
+            .args(["-b", "-o", "NAME,TYPE,SIZE,MOUNTPOINT,MODEL", "-P"])
+            .output()
+        && output.status.success()
+    {
+        let text = String::from_utf8_lossy(&output.stdout);
+        let mut disks: Vec<PhysicalDisk> = Vec::new();
+        let gib = 1_073_741_824.0_f64;
+
+        for line in text.lines() {
+            let name = parse_kv(line, "NAME").unwrap_or_default();
+            let dtype = parse_kv(line, "TYPE").unwrap_or_default();
+            let size_b: f64 = parse_kv(line, "SIZE")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0.0);
+            let mount = parse_kv(line, "MOUNTPOINT").unwrap_or_default();
+            let model = parse_kv(line, "MODEL").unwrap_or_default();
+
+            if name.starts_with("loop") || name.starts_with("zram") || name.starts_with("ram") {
+                continue;
+            }
+
+            if dtype == "disk" {
+                let temp_c = read_block_temp_c(&name);
+                disks.push(PhysicalDisk {
+                    name: name.clone(),
+                    model: if model.is_empty() { name } else { model },
+                    size_gb: (size_b / gib) as f32,
+                    temp_c,
+                    partitions: Vec::new(),
+                });
+            } else if dtype == "part" {
+                let mp = if mount.is_empty() { None } else { Some(mount) };
+                if let Some(parent) = disks.iter_mut().find(|d| name.starts_with(&d.name)) {
+                    parent.partitions.push(DiskPartition {
+                        name,
+                        size_gb: (size_b / gib) as f32,
+                        mountpoint: mp,
+                    });
+                }
+            }
+        }
+        return disks;
+    }
+
+    // Fallback directo desde /sys/block si lsblk no está disponible
+    let mut disks = Vec::new();
+    if let Ok(entries) = fs::read_dir("/sys/block") {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with("loop") || name.starts_with("zram") || name.starts_with("ram") {
+                continue;
+            }
+            let sectors: u64 = fs::read_to_string(entry.path().join("size"))
+                .ok()
+                .and_then(|s| s.trim().parse().ok())
+                .unwrap_or(0);
+            let model = fs::read_to_string(entry.path().join("device/model"))
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+            disks.push(PhysicalDisk {
+                name: name.clone(),
+                model: if model.is_empty() { name.clone() } else { model },
+                size_gb: (sectors as f64 * 512.0 / 1_073_741_824.0) as f32,
+                temp_c: read_block_temp_c(&name),
+                partitions: Vec::new(),
+            });
+        }
+    }
+    disks
+}
+
+fn parse_kv(line: &str, key: &str) -> Option<String> {
+    let needle = format!("{key}=\"");
+    let start = line.find(&needle)? + needle.len();
+    let rest = &line[start..];
+    let end = rest.find('"')?;
+    Some(rest[..end].trim().to_string())
+}
+
+/// Lee la temperatura del sensor hwmon asociado a un disco físico (`/sys/block/<dev>/device/hwmon*`).
+fn read_block_temp_c(dev: &str) -> Option<f32> {
+    let dev_dir = format!("/sys/block/{dev}/device");
+    // En NVMe los hwmon pueden estar directo en `device/hwmon*` o en `device/hwmon/hwmon*`
+    for candidate in [format!("{dev_dir}/hwmon"), dev_dir] {
+        let Ok(entries) = fs::read_dir(&candidate) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with("hwmon")
+                && let Ok(raw) = fs::read_to_string(p.join("temp1_input"))
+                && let Ok(milli) = raw.trim().parse::<f32>()
+            {
+                let c = milli / 1000.0;
+                if (10.0..120.0).contains(&c) {
+                    return Some(c);
+                }
+            }
+        }
+    }
+    None
 }

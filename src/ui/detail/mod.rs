@@ -1,4 +1,5 @@
 mod cpu;
+mod disk;
 mod gpu;
 mod network;
 mod ram;
@@ -85,6 +86,13 @@ pub fn view<'a>(
                 _ => None,
             };
             network::view(lang, composure, stats, d)
+        }
+        DetailModule::Disk => {
+            let d = match detail_data {
+                Some(DetailData::Disk(dk)) => Some(dk),
+                _ => None,
+            };
+            disk::view(display, stats, d)
         }
         _ => {
             let summary_lines = composure_summary(module, lang, composure);
