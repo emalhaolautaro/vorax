@@ -255,3 +255,24 @@ pub fn lbl_top_cpu_procs(lang: Language) -> &'static str {
         Language::En => "Top 5 processes (CPU)",
     }
 }
+
+pub fn lbl_ram_active(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Activa",
+        Language::En => "Active",
+    }
+}
+
+pub fn lbl_ram_cached(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Caché",
+        Language::En => "Cache",
+    }
+}
+
+pub fn lbl_top_ram_procs(lang: Language) -> &'static str {
+    match lang {
+        Language::Es => "Top 5 procesos (RSS)",
+        Language::En => "Top 5 processes (RSS)",
+    }
+}

@@ -4,7 +4,7 @@ use crate::config::display::{Language, TempUnit};
 use crate::i18n;
 use crate::mood::{Mood, evaluate_mood};
 use crate::sprites::SpriteSet;
-use crate::system::{CpuDetail, SystemMonitor, SystemStats};
+use crate::system::{DetailData, SystemMonitor, SystemStats};
 use crate::ui;
 use crate::ui::detail::DetailModule;
 use crate::ui::settings::SettingsTab;
@@ -70,7 +70,7 @@ pub struct VoraxApplet {
     show_settings: bool,
     settings_tab: SettingsTab,
     active_detail: Option<DetailModule>,
-    cpu_detail: Option<CpuDetail>,
+    detail_data: Option<DetailData>,
     sprites: SpriteSet,
     monitor: SystemMonitor,
     stats: SystemStats,
@@ -100,14 +100,22 @@ impl VoraxApplet {
         self.auto_mood = mood;
         self.auto_reason = reason;
 
-        if popup_open && self.active_detail == Some(DetailModule::Cpu) {
-            self.cpu_detail = Some(self.monitor.sample_cpu_detail());
+        if popup_open {
+            self.refresh_active_detail();
         }
+    }
+
+    fn refresh_active_detail(&mut self) {
+        self.detail_data = match self.active_detail {
+            Some(DetailModule::Cpu) => Some(DetailData::Cpu(self.monitor.sample_cpu_detail())),
+            Some(DetailModule::Ram) => Some(DetailData::Ram(self.monitor.sample_ram_detail())),
+            _ => None,
+        };
     }
 
     fn clear_detail(&mut self) {
         self.active_detail = None;
-        self.cpu_detail = None;
+        self.detail_data = None;
         self.monitor.reset_cpu_detail();
     }
 
@@ -193,7 +201,7 @@ impl Application for VoraxApplet {
             show_settings: false,
             settings_tab: SettingsTab::default(),
             active_detail: None,
-            cpu_detail: None,
+            detail_data: None,
             sprites: SpriteSet::load(),
             monitor,
             stats,
@@ -271,9 +279,7 @@ impl Application for VoraxApplet {
             }
             Message::OpenDetail(module) => {
                 self.active_detail = Some(module);
-                if module == DetailModule::Cpu {
-                    self.cpu_detail = Some(self.monitor.sample_cpu_detail());
-                }
+                self.refresh_active_detail();
                 Task::none()
             }
             Message::CloseDetail => {
@@ -312,7 +318,7 @@ impl Application for VoraxApplet {
             self.show_settings,
             self.settings_tab,
             self.active_detail,
-            self.cpu_detail.as_ref(),
+            self.detail_data.as_ref(),
         )
     }
 

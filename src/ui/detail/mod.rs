@@ -1,11 +1,12 @@
 mod cpu;
+mod ram;
 
 use crate::app::Message;
 use crate::composure::{Composure, GpuBackend, PowerProfileBackend};
 use crate::config::display::Language;
 use crate::i18n;
 use crate::icons;
-use crate::system::CpuDetail;
+use crate::system::DetailData;
 use cosmic::iced::{Alignment, Border, Color, Length};
 use cosmic::widget::{Column, Row, Space, button, container, divider, icon, scrollable, text};
 use cosmic::{Element, font, theme};
@@ -29,7 +30,7 @@ pub fn view<'a>(
     module: DetailModule,
     lang: Language,
     composure: &Composure,
-    cpu_detail: Option<&CpuDetail>,
+    detail_data: Option<&DetailData>,
 ) -> Element<'a, Message> {
     let (ic, title) = match module {
         DetailModule::Cpu => (icons::cpu(), "CPU"),
@@ -52,7 +53,20 @@ pub fn view<'a>(
         .push(Space::new().width(Length::Fill));
 
     let inner: Element<'a, Message> = match module {
-        DetailModule::Cpu => cpu::view(lang, cpu_detail),
+        DetailModule::Cpu => {
+            let d = match detail_data {
+                Some(DetailData::Cpu(c)) => Some(c),
+                _ => None,
+            };
+            cpu::view(lang, d)
+        }
+        DetailModule::Ram => {
+            let d = match detail_data {
+                Some(DetailData::Ram(r)) => Some(r),
+                _ => None,
+            };
+            ram::view(lang, composure, d)
+        }
         _ => {
             let summary_lines = composure_summary(module, lang, composure);
             let mut col = Column::new().spacing(6).padding([4, 2]).width(Length::Fill);
